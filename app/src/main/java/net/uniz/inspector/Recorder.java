@@ -317,7 +317,7 @@ final class Recorder {
             if (r.contains("uid=0")) {
                 ok = true;
                 s.append("\nРУТ РАБОТАЕТ командой: ").append(c).append("\n");
-                String base = c.substring(0, c.length() - 2);
+                String base = c.substring(0, c.length() - 2) + (c.contains(" -c ") ? "" : "sh -c ");
                 s.append("\n--- под рутом: ls -l /mnt/media_rw /storage ---\n").append(run(base + "'ls -l /mnt/media_rw /storage'")).append("\n");
                 s.append("\n--- под рутом: /proc/mounts (внешние ФС) ---\n").append(run(base + "'grep -i -E \"vfat|exfat|ntfs|fuse|media_rw\" /proc/mounts'")).append("\n");
                 s.append("\n--- под рутом: /dev/block ---\n").append(run(base + "'ls -l /dev/block | head -60'")).append("\n");
