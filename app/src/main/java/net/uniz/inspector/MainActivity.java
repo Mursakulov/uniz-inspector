@@ -25,7 +25,7 @@ public class MainActivity extends Activity {
         scroll.addView(col);
 
         TextView title = new TextView(this);
-        title.setText("UniZ Inspector v0.1");
+        title.setText("UniZ Inspector v0.2");
         title.setTextSize(22);
         title.setTextColor(Color.BLACK);
         col.addView(title);

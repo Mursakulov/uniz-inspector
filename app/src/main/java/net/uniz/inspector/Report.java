@@ -101,7 +101,7 @@ final class Report {
         return out;
     }
 
-    private static TreeMap<String, String> props() throws Exception {
+    static TreeMap<String, String> props() throws Exception {
         Process p = Runtime.getRuntime().exec("getprop");
         BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()));
         TreeMap<String, String> m = new TreeMap<>();
@@ -119,10 +119,11 @@ final class Report {
         return m;
     }
 
-    private static boolean secretProp(String k) {
+    static boolean secretProp(String k) {
         String l = k.toLowerCase(Locale.ROOT);
         return l.contains("serial") || l.contains("imei") || l.contains("meid") || l.contains("macaddr")
-                || l.contains("bt.addr") || l.contains("wifi.addr");
+                || l.contains("bt.addr") || l.contains("wifi.addr") || l.contains(".sno") || l.contains("locksettings")
+                || l.contains("serialno") || l.contains("btaddr");
     }
 
     private static String pkgLine(PackageManager pm, String name) {
@@ -148,7 +149,12 @@ final class Report {
 
     static String build(final Activity a) {
         final StringBuilder sb = new StringBuilder();
-        sb.append("UniZ Inspector v0.1\n");
+        String ver = "?";
+        try {
+            ver = a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName;
+        } catch (Throwable ignore) {
+        }
+        sb.append("UniZ Inspector v").append(ver).append("\n");
         sb.append("Время отчёта: ").append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date()))
                 .append("  (часовой пояс ").append(TimeZone.getDefault().getID()).append(")\n");
 
@@ -374,6 +380,8 @@ final class Report {
                 }
             }
         });
+        Extra.all(sb, a);
+
         sec(sb, "ПОЛНЫЙ СПИСОК СВОЙСТВ (getprop, без серийных номеров и адресов)", new Block() {
             public void run(StringBuilder s) throws Exception {
                 TreeMap<String, String> m = pr[0] != null ? pr[0] : props();
