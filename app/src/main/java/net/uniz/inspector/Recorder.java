@@ -35,6 +35,7 @@ final class Recorder {
     static void all(final StringBuilder sb, final Activity a) {
         Report.sec(sb, "ВНЕШНЯЯ ПАМЯТЬ И КАРТЫ: что видит Android (/storage, /mnt, тома, df, mount)", s -> volumes(a, s));
         Report.sec(sb, "ПРИЛОЖЕНИЯ ЗАПИСИ, КАМЕР И ФАЙЛОВ: права, провайдеры, службы, экспортируемые окна", s -> apps(a, s));
+        Report.sec(sb, "РУТ И ОТЛАДКА: есть ли su, режим сборки, ADB, как смонтирован /system (без получения рута)", s -> root(a, s));
         Report.sec(sb, "СЕТЬ ГЛУБОКО: слушающие порты, ARP, маршруты (где может жить сервер регистратора)", s -> net(s));
     }
 
@@ -258,6 +259,50 @@ final class Recorder {
         if (n == null) return "?";
         int i = n.lastIndexOf('.');
         return i >= 0 && n.length() - i < 40 ? n.substring(i + 1) : n;
+    }
+
+
+    // ---------------------------------------------------------------- root probe
+
+    private static void root(Activity a, StringBuilder s) {
+        s.append("Здесь рут не запрашивается и ничего не меняется: только проверка, что лежит в системе.\n\n");
+        String[] sus = {"/system/bin/su", "/system/xbin/su", "/sbin/su", "/system/sbin/su", "/vendor/bin/su", "/su/bin/su",
+                "/system/su", "/system/bin/.ext/.su", "/system/usr/we-need-root/su", "/data/local/su", "/data/local/bin/su",
+                "/data/local/xbin/su", "/system/app/Superuser.apk", "/system/app/SuperSU", "/sbin/.magisk", "/data/adb/magisk",
+                "/data/adb/modules", "/cache/su", "/dev/com.koushikdutta.superuser.daemon", "/system/bin/busybox", "/system/xbin/busybox"};
+        s.append("Файлы, по которым узнают рут:\n");
+        for (String p : sus) {
+            File f = new File(p);
+            s.append("  ").append(p).append(": ").append(f.exists() ? "ЕСТЬ" : "нет").append(f.exists() ? (", читаемый " + f.canRead() + ", исполняемый " + f.canExecute()) : "").append("\n");
+        }
+        s.append("\nwhich su: ").append(run("which su")).append("\n");
+        s.append("su -v (версия, прав не просит): ").append(run("su -v")).append("\n");
+        s.append("id (кем работает приложение): ").append(run("id")).append("\n");
+        s.append("\nСвойства сборки и отладки:\n");
+        String[] props = {"ro.build.type", "ro.build.tags", "ro.debuggable", "ro.secure", "ro.adb.secure", "ro.allow.mock.location",
+                "persist.sys.usb.config", "sys.usb.config", "sys.usb.state", "service.adb.tcp.port", "persist.adb.tcp.port",
+                "init.svc.adbd", "ro.boot.verifiedbootstate", "ro.boot.flash.locked", "ro.boot.veritymode", "ro.boot.selinux",
+                "ro.build.selinux", "persist.sys.root_access", "ro.kernel.qemu"};
+        for (String p : props) s.append("  ").append(p).append(" = ").append(run("getprop " + p)).append("\n");
+        s.append("\nНастройки: adb_enabled = ").append(android.provider.Settings.Global.getInt(a.getContentResolver(), "adb_enabled", -1))
+                .append(", development_settings_enabled = ").append(android.provider.Settings.Global.getInt(a.getContentResolver(), "development_settings_enabled", -1))
+                .append(", install_non_market_apps = ").append(android.provider.Settings.Secure.getInt(a.getContentResolver(), "install_non_market_apps", -1)).append("\n");
+        s.append("\nКак смонтированы системные разделы (ro/rw):\n");
+        s.append(run("grep -E ' /(system|vendor|oem|product|data|cache|mnt/vendor|persist) ' /proc/mounts | cut -c1-200")).append("\n");
+        String[] pk = {"com.topjohnwu.magisk", "eu.chainfire.supersu", "com.koushikdutta.superuser", "com.noshufou.android.su",
+                "com.kingroot.kinguser", "com.kingo.root", "me.weishu.kernelsu", "com.thirdparty.superuser", "com.yellowes.su"};
+        s.append("\nПриложения управления рутом:\n");
+        PackageManager pm = a.getPackageManager();
+        boolean any = false;
+        for (String p : pk) {
+            try {
+                pm.getPackageInfo(p, 0);
+                s.append("  УСТАНОВЛЕНО ").append(p).append("\n");
+                any = true;
+            } catch (Throwable ignore) {
+            }
+        }
+        if (!any) s.append("  ни одного известного\n");
     }
 
     // ---------------------------------------------------------------- network

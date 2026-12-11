@@ -12,8 +12,8 @@ android {
         // targetSdk 28 on purpose: same as PhoneDrop. Head unit runs Android 9 (SDK 28); this keeps
         // legacy storage and lets screen capture work without a foreground service there.
         targetSdk 28
-        versionCode 3
-        versionName '0.3'
+        versionCode 4
+        versionName '0.4'
     }
 
     compileOptions {
