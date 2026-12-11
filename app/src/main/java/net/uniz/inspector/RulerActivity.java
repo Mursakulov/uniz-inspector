@@ -48,9 +48,9 @@ public class RulerActivity extends Activity {
 
         RulerView(Context c) {
             super(c);
-            thin.setColor(Color.rgb(200, 200, 200));
+            thin.setColor(Color.rgb(150, 150, 150));
             thin.setStrokeWidth(1);
-            mid.setColor(Color.rgb(120, 120, 120));
+            mid.setColor(Color.rgb(70, 70, 70));
             mid.setStrokeWidth(1);
             bold.setColor(Color.BLACK);
             bold.setStrokeWidth(2);
@@ -86,8 +86,7 @@ public class RulerActivity extends Activity {
                 } else if (sy % 10 == 0) {
                     c.drawLine(0, y, w, y, mid);
                 } else if (sy % 5 == 0) {
-                    c.drawLine(0, y, 30, y, thin);
-                    c.drawLine(w - 30, y, w, y, thin);
+                    c.drawLine(0, y, w, y, thin);
                 }
                 if (sy % 10 == 0 && sy > 0) {
                     boolean odd = (sy / 10) % 2 == 1;
@@ -111,7 +110,7 @@ public class RulerActivity extends Activity {
             String[] help = {
                     "Сфотографируйте экран. Последняя целиком видимая цифра (не закрытая иконками бара) = высота бара в px.",
                     "Цифры подписаны от верхнего края ЭКРАНА. Окно приложения: верх на экране = " + off + " px.",
-                    "Экран " + w + "x" + (h + off) + ". Линии: каждые 10 px серые, каждые 50 px чёрные."
+                    "Экран " + w + "x" + (h + off) + ". Линии: каждые 5 px светло-серые, 10 px тёмно-серые, 50 px чёрные."
             };
             for (int i = 0; i < help.length; i++) {
                 float ty = 340 - off + i * 24;

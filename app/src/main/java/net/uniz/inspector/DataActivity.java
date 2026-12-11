@@ -37,6 +37,8 @@ public class DataActivity extends Activity {
 
         LinearLayout buttons = new LinearLayout(this);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout buttons2 = new LinearLayout(this);
+        buttons2.setOrientation(LinearLayout.HORIZONTAL);
         buttons.addView(Ui.button(this, "Назад", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -57,7 +59,7 @@ public class DataActivity extends Activity {
                 note.setText("Скопировано в буфер обмена.");
             }
         }));
-        buttons.addView(Ui.button(this, "Поделиться", new View.OnClickListener() {
+        buttons2.addView(Ui.button(this, "Поделиться", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 Intent i = new Intent(Intent.ACTION_SEND);
@@ -70,13 +72,14 @@ public class DataActivity extends Activity {
                 }
             }
         }));
-        buttons.addView(Ui.button(this, "Сохранить в файл", new View.OnClickListener() {
+        buttons2.addView(Ui.button(this, "Сохранить в файл", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 saveClicked();
             }
         }));
         col.addView(buttons);
+        col.addView(buttons2);
 
         note = new TextView(this);
         note.setTextSize(15);
@@ -86,7 +89,7 @@ public class DataActivity extends Activity {
         body = Ui.mono(this, "Собираю данные...");
         scroll.addView(body);
         col.addView(scroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(col);
         load();
     }

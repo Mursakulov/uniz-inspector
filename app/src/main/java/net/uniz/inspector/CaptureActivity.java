@@ -52,7 +52,7 @@ public class CaptureActivity extends Activity {
     private int framesWhite = -1, framesAtSwitch = -1, framesBlack = -1;
 
     private static final class Ext {
-        int minRow = -1, maxRow = -1, minX = Integer.MAX_VALUE, maxX = -1, diffPixels;
+        int minRow = -1, maxRow = -1, minX = Integer.MAX_VALUE, maxX = -1, diffPixels, skippedCols;
         boolean[] rowDiff;
     }
 
@@ -196,14 +196,24 @@ public class CaptureActivity extends Activity {
         if (px == null) return null;
         Ext e = new Ext();
         e.rowDiff = new boolean[rows];
+        // Columns that differ from the background in (almost) every row are a side strip
+        // (display cutout, side panel), not part of the status bar: skip them.
+        boolean[] skip = new boolean[w];
+        for (int x = 0; x < w; x++) {
+            int cnt = 0;
+            for (int y = 0; y < rows; y++) {
+                if (isDiff(px[y * w + x], dark)) cnt++;
+            }
+            if (cnt >= rows * 9 / 10) {
+                skip[x] = true;
+                e.skippedCols++;
+            }
+        }
         for (int y = 0; y < rows; y++) {
             boolean any = false;
             for (int x = 0; x < w; x++) {
-                int c = px[y * w + x];
-                int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
-                boolean diff = dark ? (Math.max(r, Math.max(g, b)) > 24)
-                        : (Math.min(r, Math.min(g, b)) < 232);
-                if (diff) {
+                if (skip[x]) continue;
+                if (isDiff(px[y * w + x], dark)) {
                     any = true;
                     e.diffPixels++;
                     if (x < e.minX) e.minX = x;
@@ -217,6 +227,12 @@ public class CaptureActivity extends Activity {
             }
         }
         return e;
+    }
+
+    private static boolean isDiff(int c, boolean dark) {
+        int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        return dark ? (Math.max(r, Math.max(g, b)) > 24)
+                : (Math.min(r, Math.min(g, b)) < 232);
     }
 
     private static String runs(boolean[] rd) {
@@ -241,7 +257,8 @@ public class CaptureActivity extends Activity {
         }
         return name + ": отличия в строках " + e.minRow + ".." + e.maxRow
                 + " (низ на " + (e.maxRow + 1) + " px), по горизонтали x=" + e.minX + ".." + e.maxX
-                + ", точек " + e.diffPixels + ".\n   сплошные участки строк: " + runs(e.rowDiff) + "\n";
+                + ", точек " + e.diffPixels + ".\n   сплошные участки строк: " + runs(e.rowDiff)
+                + (e.skippedCols > 0 ? "\n   исключено колонок-полос (вырез/боковая панель): " + e.skippedCols : "") + "\n";
     }
 
     private void finishMeasure() {
