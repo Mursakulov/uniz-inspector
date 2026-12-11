@@ -104,6 +104,7 @@ final class Extra {
         Report.sec(sb, "СИСТЕМНЫЕ БИБЛИОТЕКИ (shared libraries)", s -> libs(a, s));
         Report.sec(sb, "СЛУЖБЫ СИСТЕМЫ (ServiceManager, если доступно)", s -> services(s));
         Report.sec(sb, "ХРАНИЛИЩЕ: разделы, тома, внешняя память", s -> storage(a, s));
+        Recorder.all(sb, a);
         Report.sec(sb, "ПИТАНИЕ И БАТАРЕЯ", s -> battery(a, s));
         Report.sec(sb, "ПРОЦЕССОР: частоты, ядра, температуры", s -> cpuThermal(s));
         Report.sec(sb, "ЯДРО И ЖЕЛЕЗО: /proc и /sys (что доступно без root)", s -> procFiles(s));
