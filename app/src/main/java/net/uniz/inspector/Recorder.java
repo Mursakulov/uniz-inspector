@@ -36,6 +36,7 @@ final class Recorder {
         Report.sec(sb, "ВНЕШНЯЯ ПАМЯТЬ И КАРТЫ: что видит Android (/storage, /mnt, тома, df, mount)", s -> volumes(a, s));
         Report.sec(sb, "ПРИЛОЖЕНИЯ ЗАПИСИ, КАМЕР И ФАЙЛОВ: права, провайдеры, службы, экспортируемые окна", s -> apps(a, s));
         Report.sec(sb, "РУТ И ОТЛАДКА: есть ли su, режим сборки, ADB, как смонтирован /system (без получения рута)", s -> root(a, s));
+        Report.sec(sb, "ПРЯМАЯ ПРОВЕРКА su: попытка выполнить команду от рута (если su есть)", s -> suDirect(s));
         Report.sec(sb, "СЕТЬ ГЛУБОКО: слушающие порты, ARP, маршруты (где может жить сервер регистратора)", s -> net(s));
     }
 
@@ -303,6 +304,27 @@ final class Recorder {
             }
         }
         if (!any) s.append("  ни одного известного\n");
+    }
+
+
+    private static void suDirect(StringBuilder s) {
+        s.append("Пробуем реально запустить su. Если на экране появится запрос прав, его можно подтвердить или отклонить: отчёт покажет результат.\n\n");
+        String[] tries = {"su -c id", "su 0 id", "su root id", "/system/xbin/su -c id", "/system/bin/su -c id", "/sbin/su -c id"};
+        boolean ok = false;
+        for (String c : tries) {
+            String r = run(c);
+            s.append("  $ ").append(c).append("\n      ").append(r.isEmpty() ? "(пусто)" : r.replace("\n", "\n      ")).append("\n");
+            if (r.contains("uid=0")) {
+                ok = true;
+                s.append("\nРУТ РАБОТАЕТ командой: ").append(c).append("\n");
+                String base = c.substring(0, c.length() - 2);
+                s.append("\n--- под рутом: ls -l /mnt/media_rw /storage ---\n").append(run(base + "'ls -l /mnt/media_rw /storage'")).append("\n");
+                s.append("\n--- под рутом: /proc/mounts (внешние ФС) ---\n").append(run(base + "'grep -i -E \"vfat|exfat|ntfs|fuse|media_rw\" /proc/mounts'")).append("\n");
+                s.append("\n--- под рутом: /dev/block ---\n").append(run(base + "'ls -l /dev/block | head -60'")).append("\n");
+                break;
+            }
+        }
+        if (!ok) s.append("\nИтог: рут получить не удалось (su нет, отказал или запрос не подтверждён).\n");
     }
 
     // ---------------------------------------------------------------- network
