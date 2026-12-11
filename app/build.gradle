@@ -13,7 +13,7 @@ android {
         // legacy storage and lets screen capture work without a foreground service there.
         targetSdk 28
         versionCode 1
-        versionName '0.1'
+        versionName '0.1-nosvc'
     }
 
     compileOptions {
