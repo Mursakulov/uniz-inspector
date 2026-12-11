@@ -829,7 +829,7 @@ final class Extra {
         }
     }
 
-    private static void media(StringBuilder s) {
+    private static void media(StringBuilder s) throws Exception {
         MediaCodecInfo[] infos = new MediaCodecList(MediaCodecList.ALL_CODECS).getCodecInfos();
         s.append("Кодеков: ").append(infos.length).append("\n");
         List<String> lines = new ArrayList<>();
