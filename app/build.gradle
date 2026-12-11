@@ -1,0 +1,28 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'net.uniz.inspector'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'net.uniz.inspector'
+        minSdk 21
+        // targetSdk 28 on purpose: same as PhoneDrop. Head unit runs Android 9 (SDK 28); this keeps
+        // legacy storage and lets screen capture work without a foreground service there.
+        targetSdk 28
+        versionCode 1
+        versionName '0.1'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}

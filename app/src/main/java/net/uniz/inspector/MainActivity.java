@@ -1,0 +1,69 @@
+package net.uniz.inspector;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Color;
+import android.os.Bundle;
+import android.view.View;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+public class MainActivity extends Activity {
+    private TextView summary;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        int pad = Ui.dp(this, 16);
+        col.setPadding(pad, Ui.TOP_PAD_PX, pad, pad);
+        scroll.addView(col);
+
+        TextView title = new TextView(this);
+        title.setText("UniZ Inspector v0.1");
+        title.setTextSize(22);
+        title.setTextColor(Color.BLACK);
+        col.addView(title);
+
+        summary = Ui.mono(this, "...");
+        col.addView(summary);
+
+        col.addView(row("1. Линейка (замер на глаз по фото)", RulerActivity.class));
+        col.addView(row("2. Снимок экрана (замер по пикселям)", CaptureActivity.class));
+        col.addView(row("3. Окна системы (через спец. возможности)", WindowsActivity.class));
+        col.addView(row("4. Данные магнитолы", DataActivity.class));
+
+        setContentView(scroll);
+    }
+
+    private Button row(String text, final Class<?> target) {
+        Button b = Ui.button(this, text, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, target));
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dp(this, 12);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        summary.post(new Runnable() {
+            @Override
+            public void run() {
+                summary.setText("Штатные значения системы (для сравнения с замерами):\n"
+                        + Report.statusBarLines(MainActivity.this));
+            }
+        });
+    }
+}

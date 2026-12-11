@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">UniZ Inspector</string>
+    <string name="a11y_description">Нужна только для замера: показывает список окон системы и их размеры. Ничего не читает с экрана и никуда не отправляет.</string>
+</resources>
