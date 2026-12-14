@@ -5,6 +5,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
@@ -40,8 +41,7 @@ public class BrowseActivity extends Activity {
         int pad = Ui.dp(this, 12);
         col.setPadding(pad, Ui.TOP_PAD_PX, pad, pad);
 
-        LinearLayout top = new LinearLayout(this);
-        top.setOrientation(LinearLayout.HORIZONTAL);
+        ViewGroup top = new Flow(this);
         top.addView(Ui.button(this, "Назад", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -54,6 +54,13 @@ public class BrowseActivity extends Activity {
                 if (cur != null && cur.getParentFile() != null) open(cur.getParentFile().getPath());
             }
         }));
+        top.addView(Ui.button(this, "Открыть", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                open(pathBox.getText().toString().trim());
+            }
+        }));
+        col.addView(top);
         pathBox = new EditText(this);
         pathBox.setSingleLine(true);
         pathBox.setTextSize(16);
@@ -65,14 +72,7 @@ public class BrowseActivity extends Activity {
                 return true;
             }
         });
-        top.addView(pathBox, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        top.addView(Ui.button(this, "Открыть", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                open(pathBox.getText().toString().trim());
-            }
-        }));
-        col.addView(top);
+        col.addView(pathBox);
 
         HorizontalScrollView hs = new HorizontalScrollView(this);
         LinearLayout quick = new LinearLayout(this);

@@ -9,6 +9,7 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Environment;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -49,8 +50,7 @@ final class Actions {
     }
 
     static void addRow(final Activity a, LinearLayout parent, final String tag, final Src src, final TextView note) {
-        LinearLayout row = new LinearLayout(a);
-        row.setOrientation(LinearLayout.HORIZONTAL);
+        ViewGroup row = new Flow(a);
         row.addView(Ui.button(a, "Копировать", new View.OnClickListener() {
             @Override
             public void onClick(View v) {

@@ -11,6 +11,7 @@ import android.os.Looper;
 import android.os.storage.StorageManager;
 import android.os.storage.StorageVolume;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -42,7 +43,7 @@ public class FinderActivity extends Activity {
         int pad = Ui.dp(this, 12);
         col.setPadding(pad, Ui.TOP_PAD_PX, pad, pad);
 
-        LinearLayout r1 = row();
+        ViewGroup r1 = row();
         r1.addView(Ui.button(this, "Назад", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -70,7 +71,7 @@ public class FinderActivity extends Activity {
         }));
         col.addView(r1);
 
-        LinearLayout r2 = row();
+        ViewGroup r2 = row();
         r2.addView(Ui.button(this, "Снимок A (до)", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -109,7 +110,7 @@ public class FinderActivity extends Activity {
         }));
         col.addView(r2);
 
-        LinearLayout r3 = row();
+        ViewGroup r3 = row();
         r3.addView(Ui.button(this, "Сосед по USB-сети", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -138,7 +139,7 @@ public class FinderActivity extends Activity {
         }));
         col.addView(r3);
 
-        LinearLayout r4 = row();
+        ViewGroup r4 = row();
         TextView lbl = new TextView(this);
         lbl.setText("Штатный файловый менеджер: ");
         lbl.setTextSize(16);
@@ -182,10 +183,8 @@ public class FinderActivity extends Activity {
         tick();
     }
 
-    private LinearLayout row() {
-        LinearLayout r = new LinearLayout(this);
-        r.setOrientation(LinearLayout.HORIZONTAL);
-        return r;
+    private ViewGroup row() {
+        return new Flow(this);
     }
 
     private void tick() {

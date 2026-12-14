@@ -15,6 +15,7 @@ import android.os.Looper;
 import android.util.DisplayMetrics;
 import android.view.Display;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -43,8 +44,7 @@ public class ClusterActivity extends Activity {
         int pad = Ui.dp(this, 12);
         col.setPadding(pad, Ui.TOP_PAD_PX, pad, pad);
 
-        LinearLayout r1 = new LinearLayout(this);
-        r1.setOrientation(LinearLayout.HORIZONTAL);
+        ViewGroup r1 = new Flow(this);
         r1.addView(Ui.button(this, "Назад", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -77,8 +77,7 @@ public class ClusterActivity extends Activity {
         }));
         col.addView(r1);
 
-        LinearLayout r2 = new LinearLayout(this);
-        r2.setOrientation(LinearLayout.HORIZONTAL);
+        ViewGroup r2 = new Flow(this);
         r2.addView(Ui.button(this, "Линейка и сетка на дисплей #1 (30 с)", new View.OnClickListener() {
             @Override
             public void onClick(View v) {

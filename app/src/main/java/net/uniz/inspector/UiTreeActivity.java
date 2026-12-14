@@ -9,6 +9,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -35,8 +36,7 @@ public class UiTreeActivity extends Activity {
         int pad = Ui.dp(this, 12);
         col.setPadding(pad, Ui.TOP_PAD_PX, pad, pad);
 
-        LinearLayout r1 = new LinearLayout(this);
-        r1.setOrientation(LinearLayout.HORIZONTAL);
+        ViewGroup r1 = new Flow(this);
         r1.addView(Ui.button(this, "Назад", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -83,8 +83,7 @@ public class UiTreeActivity extends Activity {
         }));
         col.addView(r1);
 
-        LinearLayout r2 = new LinearLayout(this);
-        r2.setOrientation(LinearLayout.HORIZONTAL);
+        ViewGroup r2 = new Flow(this);
         r2.addView(Ui.button(this, "Открыть регистратор", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -100,7 +99,7 @@ public class UiTreeActivity extends Activity {
         col.addView(r2);
 
         LinearLayout r3 = new LinearLayout(this);
-        r3.setOrientation(LinearLayout.HORIZONTAL);
+        r3.setOrientation(LinearLayout.VERTICAL);
         TextView l = new TextView(this);
         l.setText("Какие приложения записывать (через запятую, пусто = любые): ");
         l.setTextSize(14);
@@ -109,7 +108,7 @@ public class UiTreeActivity extends Activity {
         filterBox.setSingleLine(true);
         filterBox.setTextSize(14);
         filterBox.setText(InspectorAccessibilityService.filter);
-        r3.addView(filterBox, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        r3.addView(filterBox);
         col.addView(r3);
 
         status = new TextView(this);
