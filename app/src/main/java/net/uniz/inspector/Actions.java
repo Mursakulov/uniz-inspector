@@ -72,6 +72,10 @@ final class Actions {
             @Override
             public void onClick(View v) {
                 String text = Privacy.scrub(src.get());
+                if (shareBroken(a)) {
+                    note.setText(SHARE_BROKEN_NOTE + save(a, tag, text));
+                    return;
+                }
                 if (text.length() > MAX_IPC_CHARS) {
                     note.setText("Текст слишком большой, чтобы передать его как текст (" + text.length() / 1000 + " тыс. символов). Сохранено в файл: "
                             + save(a, tag, text) + "  Отправьте этот файл любым способом.");
@@ -95,6 +99,19 @@ final class Actions {
         }));
         parent.addView(row);
     }
+
+    /** The head unit's system "Share" window closes the calling app (back to the car's home screen), so it is not opened there. */
+    static boolean shareBroken(Activity a) {
+        if (android.os.Build.VERSION.SDK_INT <= 28) return true;
+        try {
+            a.getPackageManager().getPackageInfo("com.chinatsp.dvrcamera", 0);
+            return true;
+        } catch (Throwable ignore) {
+            return false;
+        }
+    }
+
+    static final String SHARE_BROKEN_NOTE = "Системное окно «Поделиться» на магнитоле закрывает приложение и выбрасывает на главный экран, поэтому здесь оно не открывается. Отчёт сохранён в файл: ";
 
     static String save(Activity a, String tag, String text) {
         String clean = Privacy.scrub(text);

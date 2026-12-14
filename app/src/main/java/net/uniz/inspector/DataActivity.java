@@ -75,6 +75,10 @@ public class DataActivity extends Activity {
         buttons2.addView(Ui.button(this, "Поделиться", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                if (Actions.shareBroken(DataActivity.this)) {
+                    note.setText(Actions.SHARE_BROKEN_NOTE + saveNow());
+                    return;
+                }
                 if (report.length() > MAX_IPC_CHARS) {
                     note.setText("Отчёт слишком большой, чтобы передать его текстом (" + report.length() / 1000
                             + " тыс. символов). Сохранено в файл: " + saveNow() + "  Отправьте этот файл любым способом (например, через PhoneDrop).");
