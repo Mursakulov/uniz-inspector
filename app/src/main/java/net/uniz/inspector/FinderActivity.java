@@ -177,11 +177,15 @@ public class FinderActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         body = Ui.mono(this, "Нажмите «▶ Искать накопители». Поиск идёт в фоне, результат появляется по мере работы.\n"
                 + "Ничего не записывается и не меняется: только чтение и перечисление.");
+        scrollView = scroll;
         scroll.addView(body);
         col.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(col);
         tick();
     }
+
+    private ScrollView scrollView;
+    private boolean toEnd;
 
     private ViewGroup row() {
         return new Flow(this);
@@ -199,6 +203,15 @@ public class FinderActivity extends Activity {
                                 + log.substring(log.length() - 150000) : log.toString();
                     }
                     body.setText(Privacy.scrub(t));
+                    if (toEnd && scrollView != null) {
+                        toEnd = false;
+                        scrollView.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                scrollView.fullScroll(View.FOCUS_DOWN);
+                            }
+                        });
+                    }
                 }
                 tick();
             }
@@ -219,6 +232,7 @@ public class FinderActivity extends Activity {
 
     private void section(String title, String text) {
         append(title, text);
+        toEnd = true;
     }
 
     private void runStep(final String title, final Step st) {

@@ -622,12 +622,46 @@ final class Finder {
         return out;
     }
 
+    static boolean arpReadable() {
+        String arp = Extra.readFile("/proc/net/arp", 8000);
+        return arp != null && arp.trim().length() > 0;
+    }
+
+    /** Own IPv4 addresses on non-Wi-Fi interfaces, as "name ip". */
+    static List<String> ownWiredAddresses() {
+        List<String> out = new ArrayList<>();
+        try {
+            for (java.net.NetworkInterface ni : Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
+                String n = ni.getName();
+                if (n.startsWith("wlan") || n.equals("lo") || n.startsWith("rmnet") || n.startsWith("dummy")) continue;
+                for (java.net.InetAddress a : Collections.list(ni.getInetAddresses())) {
+                    if (a instanceof java.net.Inet4Address) out.add(n + " " + a.getHostAddress());
+                }
+            }
+        } catch (Throwable ignore) {
+        }
+        return out;
+    }
+
     static void neighbors(StringBuilder s) {
+        boolean arp = arpReadable();
         List<String> nb = usbNeighbors();
-        s.append("Соседи вне Wi-Fi по таблице ARP: ").append(nb).append("\n");
+        List<String> own = ownWiredAddresses();
+        s.append("Свои адреса вне Wi-Fi: ").append(own).append("\n");
+        if (arp) s.append("Соседи вне Wi-Fi по таблице ARP: ").append(nb).append("\n");
+        else s.append("Таблица ARP недоступна этому устройству, соседи не определены.\n");
+        // fallback: known internal head-unit link 192.168.3.x (neighbour .101 seen in the v0.5 report)
+        if (nb.isEmpty()) {
+            for (String o : own) {
+                if (o.contains(" 192.168.3.") && !o.endsWith(".101")) {
+                    nb.add("192.168.3.101 (известный адрес, проверка без ARP)");
+                    break;
+                }
+            }
+        }
         s.append("Только проверка: соединение с портом устанавливается и сразу закрывается. Данные не отправляются и не читаются.\n");
         if (nb.isEmpty()) {
-            s.append("Соседей нет. Возможно, внутренняя сеть ещё не поднялась.\n");
+            s.append(arp ? "В таблице ARP соседей нет.\n" : "Проверять нечего: адреса соседей неизвестны.\n");
             return;
         }
         List<Integer> ports = new ArrayList<>();

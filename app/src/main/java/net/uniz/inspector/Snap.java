@@ -71,6 +71,27 @@ final class Snap {
                 st.add("порт " + f.substring(10) + " " + p[1] + " uid " + p[7]);
             }
         }
+        try {
+            for (java.net.NetworkInterface ni : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
+                StringBuilder ad = new StringBuilder();
+                for (java.net.InetAddress a : java.util.Collections.list(ni.getInetAddresses())) {
+                    String h = a.getHostAddress();
+                    int pc = h.indexOf('%');
+                    if (pc > 0) h = h.substring(0, pc);
+                    ad.append(' ').append(h);
+                }
+                st.add("интерфейс " + ni.getName() + " | " + (ni.isUp() ? "вверх" : "вниз") + ad);
+            }
+        } catch (Throwable e) {
+            st.add("интерфейсы: ошибка " + e.getClass().getSimpleName());
+        }
+        try {
+            android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) act.getApplicationContext().getSystemService(android.content.Context.WIFI_SERVICE);
+            java.lang.reflect.Method m = wm.getClass().getMethod("isWifiApEnabled");
+            st.add("точка доступа | " + m.invoke(wm));
+        } catch (Throwable e) {
+            st.add("точка доступа | состояние недоступно (" + e.getClass().getSimpleName() + ")");
+        }
         settings(act, st, "global", Settings.Global.CONTENT_URI);
         settings(act, st, "secure", Settings.Secure.CONTENT_URI);
         settings(act, st, "system", Settings.System.CONTENT_URI);
