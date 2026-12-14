@@ -45,6 +45,7 @@ public class MainActivity extends Activity {
         col.addView(row("5. Поиск накопителей и просмотр папок (microSD регистратора)", FinderActivity.class));
         col.addView(row("6. Запись интерфейса приложений (регистратор, файловый менеджер)", UiTreeActivity.class));
         col.addView(row("7. Приборная панель: второй экран и тесты", ClusterActivity.class));
+        col.addView(row("8. Скрытие статус-бара", BarHideActivity.class));
 
         setContentView(scroll);
         Actions.askStorage(this, 5);

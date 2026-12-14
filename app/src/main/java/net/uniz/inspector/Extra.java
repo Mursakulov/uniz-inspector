@@ -117,6 +117,8 @@ final class Extra {
         Report.sec(sb, "ПРИБОРНАЯ ПАНЕЛЬ: приложение com.chinatsp.dashboard и key_meter_page_state", s -> Cluster.dashboard(a, s));
         Report.sec(sb, "ПРИБОРНАЯ ПАНЕЛЬ: результаты тестов с экрана «Приборная панель»",
                 s -> s.append(Store.cluster.isEmpty() ? "не запускались\n" : Store.cluster));
+        Report.sec(sb, "СТАТУС-БАР: тест скрытия и policy_control с экрана «Скрытие статус-бара»",
+                s -> s.append(Store.bar.isEmpty() ? "не запускался\n" : Store.bar));
         Report.sec(sb, "АВТОМОБИЛЬ: car_service и свойства (android.car)", s -> Deep.car(a, s));
         Report.sec(sb, "ВСЕ ПАКЕТЫ: открытые компоненты (окна, службы, приёмники, провайдеры)", s -> Deep.exportedAll(a, s));
         Report.sec(sb, "ПРОВАЙДЕРЫ, ЧИТАЕМЫЕ БЕЗ ПРАВ (экспорт, без защиты чтения)", s -> Deep.openProviders(a, s));

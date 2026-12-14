@@ -139,7 +139,7 @@ public class WindowsActivity extends Activity {
                     }
                 }
                 int height = r.height();
-                boolean maybeBar = r.top <= 2 && height >= 20 && height <= 200 && r.width() >= dm.widthPixels / 2;
+                boolean maybeBar = r.top <= 2 && height >= 20 && height <= 200;
                 sb.append("\n#").append(wi.getId()).append(" ").append(typeName(wi.getType()))
                         .append(", слой ").append(wi.getLayer())
                         .append(wi.isActive() ? ", активное" : "")
@@ -165,7 +165,7 @@ public class WindowsActivity extends Activity {
         if (cand.length() > 0) {
             sb.append("кандидаты на статус-бар: ").append(cand).append("\n");
         } else {
-            sb.append("окна, похожего на статус-бар (сверху, широкое, высотой 20..200 px), не найдено. ")
+            sb.append("окна, похожего на статус-бар (сверху, высотой 20..200 px), не найдено. ")
                     .append("Скорее всего, бар магнитолы не виден через спец. возможности как отдельное окно.\n");
         }
         String t = sb.toString();

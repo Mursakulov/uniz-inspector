@@ -7,6 +7,7 @@ final class Store {
     static String windows = "";
     static String finder = "";
     static String cluster = "";
+    static String bar = "";
 
     private Store() {
     }
