@@ -112,9 +112,21 @@ public class RulerActivity extends Activity {
                     "Цифры подписаны от верхнего края ЭКРАНА. Верх области рисования (ниже отступа системы) = " + off + " px.",
                     "Экран " + w + "x" + (h + off) + ". Линии: каждые 5 px светло-серые, 10 px тёмно-серые, 50 px чёрные."
             };
-            for (int i = 0; i < help.length; i++) {
-                float ty = 340 - off + i * 24;
-                c.drawText(help[i], 30, ty, boldText);
+            float ty = 340 - off;
+            for (String line : help) {
+                // wrap long lines so nothing is cut off on a narrow screen
+                String rest = line;
+                while (rest.length() > 0) {
+                    int n = boldText.breakText(rest, true, w - 60, null);
+                    if (n <= 0) n = rest.length();
+                    if (n < rest.length()) {
+                        int sp = rest.lastIndexOf(' ', n);
+                        if (sp > 0) n = sp + 1;
+                    }
+                    c.drawText(rest.substring(0, n).trim(), 30, ty, boldText);
+                    rest = rest.substring(n);
+                    ty += 24;
+                }
             }
         }
 
