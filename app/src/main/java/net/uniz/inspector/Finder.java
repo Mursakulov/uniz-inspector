@@ -464,7 +464,7 @@ final class Finder {
             }, 8)).append("\n");
         }
 
-        s.append("\n--- Открытые провайдеры системных приложений без защиты чтения: запрос основного адреса (до 3 строк) ---\n");
+        s.append("\n--- Открытые провайдеры, связанные с хранилищем, медиа, файлами и регистратором (без защиты чтения): запрос основного адреса (до 3 строк) ---\n");
         PackageManager pm = a.getPackageManager();
         List<PackageInfo> pkgs = pm.getInstalledPackages(PackageManager.GET_PROVIDERS);
         Collections.sort(pkgs, new java.util.Comparator<PackageInfo>() {
@@ -476,11 +476,13 @@ final class Finder {
         int tested = 0;
         for (PackageInfo pi : pkgs) {
             if (pi.providers == null || cancel) continue;
-            // only system apps: a query to a third-party app's provider can crash that app (it happened to Instagram on the phone)
-            if (pi.applicationInfo == null || (pi.applicationInfo.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0) continue;
+            // Only storage/media/file/DVR related providers: on the phone a blanket sweep crashed Instagram and Xiaomi HyperAI Engine,
+            // and on the head unit it could crash a system app.
             for (ProviderInfo p : pi.providers) {
                 if (!p.exported || p.readPermission != null || p.authority == null) continue;
                 if (p.authority.contains("CoagentMedia") || p.authority.startsWith("media") || p.authority.equals("settings")) continue;
+                String key = (pi.packageName + " " + p.authority).toLowerCase(Locale.ROOT);
+                if (!key.matches(".*(media|scan|file|storage|usb|dvr|record|video|gallery|album|photo|disk|card|tfcard|tfast|volume|mount|cloudeye|avm).*")) continue;
                 for (final String auth : p.authority.split(";")) {
                     tested++;
                     s.append("  ").append(pi.packageName).append(" content://").append(auth).append(" -> ").append(timed(new Callable<String>() {
