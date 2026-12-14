@@ -464,7 +464,7 @@ final class Finder {
             }, 8)).append("\n");
         }
 
-        s.append("\n--- Все открытые провайдеры без защиты чтения: запрос основного адреса (до 3 строк) ---\n");
+        s.append("\n--- Открытые провайдеры системных приложений без защиты чтения: запрос основного адреса (до 3 строк) ---\n");
         PackageManager pm = a.getPackageManager();
         List<PackageInfo> pkgs = pm.getInstalledPackages(PackageManager.GET_PROVIDERS);
         Collections.sort(pkgs, new java.util.Comparator<PackageInfo>() {
@@ -476,6 +476,8 @@ final class Finder {
         int tested = 0;
         for (PackageInfo pi : pkgs) {
             if (pi.providers == null || cancel) continue;
+            // only system apps: a query to a third-party app's provider can crash that app (it happened to Instagram on the phone)
+            if (pi.applicationInfo == null || (pi.applicationInfo.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0) continue;
             for (ProviderInfo p : pi.providers) {
                 if (!p.exported || p.readPermission != null || p.authority == null) continue;
                 if (p.authority.contains("CoagentMedia") || p.authority.startsWith("media") || p.authority.equals("settings")) continue;
