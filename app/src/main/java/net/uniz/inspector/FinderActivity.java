@@ -394,7 +394,7 @@ public class FinderActivity extends Activity {
                     }
                 }
             }
-            section("SAF: съёмный том", "Съёмных томов в списке StorageManager нет (ожидаемо: систему карта не показывается как том).\n");
+            section("SAF: съёмный том", "Съёмных томов в списке StorageManager нет: система не видит ни одного съёмного тома.\n");
         } catch (Throwable t) {
             section("SAF: съёмный том", "ошибка: " + t + "\n");
         }
