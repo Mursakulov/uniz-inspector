@@ -42,7 +42,7 @@ final class Recorder {
 
     // ---------------------------------------------------------------- storage
 
-    private static String run(String cmd) {
+    static String run(String cmd) {
         try {
             final Process p = new ProcessBuilder("sh", "-c", cmd + " 2>&1").redirectErrorStream(true).start();
             final StringBuilder out = new StringBuilder();

@@ -25,7 +25,12 @@ public class MainActivity extends Activity {
         scroll.addView(col);
 
         TextView title = new TextView(this);
-        title.setText("UniZ Inspector v0.2");
+        String ver = "?";
+        try {
+            ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Throwable ignore) {
+        }
+        title.setText("UniZ Inspector v" + ver);
         title.setTextSize(22);
         title.setTextColor(Color.BLACK);
         col.addView(title);
@@ -36,9 +41,13 @@ public class MainActivity extends Activity {
         col.addView(row("1. Линейка (замер на глаз по фото)", RulerActivity.class));
         col.addView(row("2. Снимок экрана (замер по пикселям)", CaptureActivity.class));
         col.addView(row("3. Окна системы (через спец. возможности)", WindowsActivity.class));
-        col.addView(row("4. Данные магнитолы", DataActivity.class));
+        col.addView(row("4. Данные магнитолы (полный отчёт)", DataActivity.class));
+        col.addView(row("5. Поиск накопителей и просмотр папок (microSD регистратора)", FinderActivity.class));
+        col.addView(row("6. Запись интерфейса приложений (регистратор, файловый менеджер)", UiTreeActivity.class));
+        col.addView(row("7. Приборная панель: второй экран и тесты", ClusterActivity.class));
 
         setContentView(scroll);
+        Actions.askStorage(this, 5);
     }
 
     private Button row(String text, final Class<?> target) {

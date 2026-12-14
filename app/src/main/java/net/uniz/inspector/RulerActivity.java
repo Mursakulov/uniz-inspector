@@ -103,9 +103,9 @@ public class RulerActivity extends Activity {
                 c.drawLine(0, y, w, y, red);
                 label(c, "красная: по системе " + sys, w * 0.3f, y + 18, Color.RED);
             }
-            int y64 = 64 - off;
-            c.drawLine(0, y64, w, y64, blue);
-            label(c, "синяя: сейчас в PhoneDrop 64", w * 0.62f, y64 + 18, Color.BLUE);
+            int y80 = 80 - off;
+            c.drawLine(0, y80, w, y80, blue);
+            label(c, "синяя: нижняя граница отступа в PhoneDrop v1.1 (не меньше 80)", w * 0.52f, y80 + 18, Color.BLUE);
 
             String[] help = {
                     "Сфотографируйте экран. Последняя целиком видимая цифра (не закрытая иконками бара) = высота бара в px.",

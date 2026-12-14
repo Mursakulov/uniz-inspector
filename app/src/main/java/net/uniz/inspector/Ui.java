@@ -27,6 +27,13 @@ final class Ui {
         return b;
     }
 
+    /** Same as mono, but not selectable: for very long texts (selectable TextView with 500+ KB is slow and fragile). */
+    static TextView monoPlain(Context c, String text) {
+        TextView t = mono(c, text);
+        t.setTextIsSelectable(false);
+        return t;
+    }
+
     static TextView mono(Context c, String text) {
         TextView t = new TextView(c);
         t.setTypeface(Typeface.MONOSPACE);

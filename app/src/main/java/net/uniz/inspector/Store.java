@@ -5,6 +5,8 @@ final class Store {
     static String ruler = "";
     static String capture = "";
     static String windows = "";
+    static String finder = "";
+    static String cluster = "";
 
     private Store() {
     }

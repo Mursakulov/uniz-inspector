@@ -23,6 +23,10 @@ import java.util.Locale;
 /** Shows the device data report with the same three actions as PhoneDrop diagnostics. */
 public class DataActivity extends Activity {
     private static final int REQ_WRITE = 7;
+    /** Above this many characters Binder (clipboard, Intent extras) may throw TransactionTooLargeException. */
+    private static final int MAX_IPC_CHARS = 90000;
+    /** Only the beginning is drawn on screen: a multi-megabyte TextView is slow; copy/save always use the full text. */
+    private static final int MAX_SHOWN_CHARS = 60000;
     private TextView body;
     private TextView note;
     private volatile String report = "";
@@ -54,14 +58,28 @@ public class DataActivity extends Activity {
         buttons.addView(Ui.button(this, "Копировать", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                cm.setPrimaryClip(ClipData.newPlainText("UniZ Inspector", report));
-                note.setText("Скопировано в буфер обмена.");
+                if (report.length() > MAX_IPC_CHARS) {
+                    // the system clipboard and Intent extras go through Binder (about 1 MB limit): a huge report crashes there
+                    note.setText("Отчёт слишком большой для буфера обмена (" + report.length() / 1000 + " тыс. символов). Сохранено в файл: " + saveNow());
+                    return;
+                }
+                try {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(ClipData.newPlainText("UniZ Inspector", report));
+                    note.setText("Скопировано в буфер обмена.");
+                } catch (Throwable t) {
+                    note.setText("Буфер обмена не принял отчёт (" + t.getClass().getSimpleName() + "). Сохранено в файл: " + saveNow());
+                }
             }
         }));
         buttons2.addView(Ui.button(this, "Поделиться", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                if (report.length() > MAX_IPC_CHARS) {
+                    note.setText("Отчёт слишком большой, чтобы передать его текстом (" + report.length() / 1000
+                            + " тыс. символов). Сохранено в файл: " + saveNow() + "  Отправьте этот файл любым способом (например, через PhoneDrop).");
+                    return;
+                }
                 Intent i = new Intent(Intent.ACTION_SEND);
                 i.setType("text/plain");
                 i.putExtra(Intent.EXTRA_TEXT, report);
@@ -86,7 +104,7 @@ public class DataActivity extends Activity {
         col.addView(note);
 
         ScrollView scroll = new ScrollView(this);
-        body = Ui.mono(this, "Собираю данные...");
+        body = Ui.monoPlain(this, "Собираю данные...");
         scroll.addView(body);
         col.addView(scroll, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -102,12 +120,16 @@ public class DataActivity extends Activity {
                 new Thread(new Runnable() {
                     @Override
                     public void run() {
-                        final String r = Report.build(DataActivity.this);
+                        final String r = Privacy.scrub(Report.build(DataActivity.this));
                         runOnUiThread(new Runnable() {
                             @Override
                             public void run() {
                                 report = r;
-                                body.setText(r);
+                                body.setText(r.length() > MAX_SHOWN_CHARS
+                                        ? r.substring(0, MAX_SHOWN_CHARS) + "\n\n…(на экране показано " + MAX_SHOWN_CHARS / 1000
+                                        + " тыс. символов из " + r.length() / 1000 + " тыс.; полный отчёт: «Сохранить в файл»)…"
+                                        : r);
+                                note.setText("Отчёт готов: " + r.length() / 1000 + " тыс. символов. Личные идентификаторы (VIN, ICCID/IMSI, TUID, координаты, MAC) скрыты.");
                             }
                         });
                     }
@@ -130,6 +152,10 @@ public class DataActivity extends Activity {
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQ_WRITE) save();
+    }
+
+    private String saveNow() {
+        return Actions.save(this, "report", report);
     }
 
     private void save() {

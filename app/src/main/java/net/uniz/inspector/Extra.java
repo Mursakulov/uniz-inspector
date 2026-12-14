@@ -106,6 +106,21 @@ final class Extra {
         Report.sec(sb, "ХРАНИЛИЩЕ: разделы, тома, внешняя память", s -> storage(a, s));
         Recorder.all(sb, a);
         Report.sec(sb, "ПИТАНИЕ И БАТАРЕЯ", s -> battery(a, s));
+        Report.sec(sb, "НАКОПИТЕЛИ: таблицы (монтирование, разделы, блочные устройства, MMC, USB в sysfs)", s -> Finder.tables(s));
+        Report.sec(sb, "НАКОПИТЕЛИ: возможные места карт (известные пути и всё вложенное в /storage, /mnt)", s -> Finder.candidates(s));
+        Report.sec(sb, "НАКОПИТЕЛИ: тома StorageManager и каталоги приложения", s -> Finder.volumes(a, s));
+        Report.sec(sb, "ПОИСК НАКОПИТЕЛЕЙ: результат последнего запуска на экране «Поиск накопителей»",
+                s -> s.append(Store.finder.isEmpty() ? "не запускался\n" : Store.finder));
+        Report.sec(sb, "ЗАПИСЬ ИНТЕРФЕЙСА ПРИЛОЖЕНИЙ (регистратор, файловый менеджер, приборка)",
+                s -> s.append(InspectorAccessibilityService.recorded()));
+        Report.sec(sb, "ПРИБОРНАЯ ПАНЕЛЬ: дисплеи подробно", s -> Cluster.displaysDeep(a, s));
+        Report.sec(sb, "ПРИБОРНАЯ ПАНЕЛЬ: приложение com.chinatsp.dashboard и key_meter_page_state", s -> Cluster.dashboard(a, s));
+        Report.sec(sb, "ПРИБОРНАЯ ПАНЕЛЬ: результаты тестов с экрана «Приборная панель»",
+                s -> s.append(Store.cluster.isEmpty() ? "не запускались\n" : Store.cluster));
+        Report.sec(sb, "АВТОМОБИЛЬ: car_service и свойства (android.car)", s -> Deep.car(a, s));
+        Report.sec(sb, "ВСЕ ПАКЕТЫ: открытые компоненты (окна, службы, приёмники, провайдеры)", s -> Deep.exportedAll(a, s));
+        Report.sec(sb, "ПРОВАЙДЕРЫ, ЧИТАЕМЫЕ БЕЗ ПРАВ (экспорт, без защиты чтения)", s -> Deep.openProviders(a, s));
+        Report.sec(sb, "ПАПКИ: содержимое на 2-3 уровня (/storage, /mnt, /oem, /cache и др.)", s -> Deep.trees(s));
         Report.sec(sb, "ПРОЦЕССОР: частоты, ядра, температуры", s -> cpuThermal(s));
         Report.sec(sb, "ЯДРО И ЖЕЛЕЗО: /proc и /sys (что доступно без root)", s -> procFiles(s));
         Report.sec(sb, "КАТАЛОГИ: /dev, /sys/class, оверлеи, системные приложения (только имена)", s -> listings(s));
@@ -511,14 +526,21 @@ final class Extra {
         String[] sn = {"VOICE_CALL", "SYSTEM", "RING", "MUSIC", "ALARM", "NOTIFICATION", "BLUETOOTH_SCO", "SYSTEM_ENFORCED",
                 "DTMF", "TTS", "ACCESSIBILITY"};
         for (int i = 0; i < sn.length; i++) {
+            // each value in its own try: on this head unit some streams reject getStreamMinVolume (IllegalArgumentException)
+            s.append("  поток ").append(sn[i]).append(": ");
             try {
-                s.append("  поток ").append(sn[i]).append(": ").append(am.getStreamVolume(i)).append(" из ")
-                        .append(am.getStreamMaxVolume(i));
-                if (Build.VERSION.SDK_INT >= 28) s.append(" (мин ").append(am.getStreamMinVolume(i)).append(")");
-                s.append("\n");
+                s.append(am.getStreamVolume(i)).append(" из ").append(am.getStreamMaxVolume(i));
             } catch (Throwable t) {
-                s.append("  поток ").append(sn[i]).append(": ").append(t.getClass().getSimpleName()).append("\n");
+                s.append("громкость не читается (").append(t.getClass().getSimpleName()).append(")");
             }
+            if (Build.VERSION.SDK_INT >= 28) {
+                try {
+                    s.append(" (мин ").append(am.getStreamMinVolume(i)).append(")");
+                } catch (Throwable t) {
+                    s.append(" (мин: ").append(t.getClass().getSimpleName()).append(")");
+                }
+            }
+            s.append("\n");
         }
         if (Build.VERSION.SDK_INT >= 17) {
             s.append("Частота вывода (нативная): ").append(am.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE))
