@@ -121,6 +121,16 @@ public class FinderActivity extends Activity {
                 });
             }
         }));
+        r3.addView(Ui.button(this, "HTTP/RTSP проба соседа", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                runStep("HTTP/RTSP ПРОБА 192.168.3.101", new Step() {
+                    public void run(StringBuilder s) {
+                        Finder.httpRtspProbe(s, "192.168.3.101");
+                    }
+                });
+            }
+        }));
         r3.addView(Ui.button(this, "SAF: выбрать папку", new View.OnClickListener() {
             @Override
             public void onClick(View v) {

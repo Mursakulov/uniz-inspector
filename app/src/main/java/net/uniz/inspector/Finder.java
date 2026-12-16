@@ -713,6 +713,65 @@ final class Finder {
         }
     }
 
+    /** Read-only HTTP GET on a few common paths and an RTSP OPTIONS/DESCRIBE on :554. Nothing is sent beyond
+     * a standard request; responses are truncated for display. */
+    static void httpRtspProbe(StringBuilder s, String ip) {
+        s.append("Только чтение: обычный GET-запрос и стандартный RTSP OPTIONS/DESCRIBE, ничего не отправляется сверх этого.\n");
+        for (String path : new String[]{"/", "/files", "/video", "/stream", "/api", "/status"}) {
+            s.append("\n▶ http://").append(ip).append(path).append("\n");
+            try {
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection)
+                        new java.net.URL("http://" + ip + path).openConnection();
+                c.setConnectTimeout(1500);
+                c.setReadTimeout(1500);
+                c.setInstanceFollowRedirects(false);
+                int code = c.getResponseCode();
+                s.append("код ответа: ").append(code).append("\n");
+                for (Map.Entry<String, List<String>> h : c.getHeaderFields().entrySet()) {
+                    if (h.getKey() == null) continue;
+                    s.append("  ").append(h.getKey()).append(": ").append(h.getValue()).append("\n");
+                }
+                java.io.InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+                if (in != null) {
+                    byte[] buf = new byte[2000];
+                    int n = in.read(buf);
+                    in.close();
+                    if (n > 0) s.append("тело (до 2000 байт): ")
+                            .append(new String(buf, 0, n, java.nio.charset.StandardCharsets.UTF_8)
+                                    .replace("\r", "").replace("\n", " | ")).append("\n");
+                }
+                c.disconnect();
+            } catch (Throwable t) {
+                s.append("не удалось: ").append(t.getClass().getSimpleName()).append(": ").append(t.getMessage()).append("\n");
+            }
+        }
+        s.append("\n▶ rtsp://").append(ip).append(":554/\n");
+        for (String method : new String[]{"OPTIONS", "DESCRIBE"}) {
+            Socket so = null;
+            try {
+                so = new Socket();
+                so.connect(new InetSocketAddress(ip, 554), 1500);
+                so.setSoTimeout(1500);
+                String req = method + " rtsp://" + ip + ":554/ RTSP/1.0\r\nCSeq: 1\r\n"
+                        + (method.equals("DESCRIBE") ? "Accept: application/sdp\r\n" : "") + "\r\n";
+                so.getOutputStream().write(req.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                so.getOutputStream().flush();
+                byte[] buf = new byte[2000];
+                int n = so.getInputStream().read(buf);
+                s.append(method).append(": ").append(n > 0
+                        ? new String(buf, 0, n, java.nio.charset.StandardCharsets.UTF_8).replace("\r", "").replace("\n", " | ")
+                        : "нет ответа").append("\n");
+            } catch (Throwable t) {
+                s.append(method).append(": не удалось: ").append(t.getClass().getSimpleName()).append(": ").append(t.getMessage()).append("\n");
+            } finally {
+                if (so != null) try {
+                    so.close();
+                } catch (Throwable ignore) {
+                }
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- 8. OEM file manager
 
     static List<String> exportedActivities(PackageManager pm, String pkg) {

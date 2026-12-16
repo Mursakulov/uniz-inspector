@@ -148,8 +148,9 @@ public class ClusterActivity extends Activity {
             pres = new Presentation(this, d);
             pres.setContentView(new GridView(pres.getContext(), d));
             pres.show();
-            add("ЛИНЕЙКА НА ПРИБОРКЕ", now() + " окно показано на дисплее #" + d.getDisplayId() + " «" + d.getName()
-                    + "», закроется через 30 с (или кнопкой «Закрыть всё на приборке»).\n"
+            add("ЛИНЕЙКА НА ПРИБОРКЕ", now() + " окно запрошено на дисплее #" + d.getDisplayId() + " «" + d.getName()
+                    + "» (система приняла запрос без ошибки — это не значит, что картинка физически видна на экране, проверяется фотографией),"
+                    + " закроется через 30 с (или кнопкой «Закрыть всё на приборке»).\n"
                     + "Сфотографируйте приборную панель: видны сетка, углы, круг, шкала 100 мм и цветные полосы.\n");
             final Presentation mine = pres;
             ui.postDelayed(new Runnable() {

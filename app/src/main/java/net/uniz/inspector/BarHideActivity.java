@@ -52,6 +52,24 @@ public class BarHideActivity extends Activity {
         }));
         col.addView(r1);
 
+        android.view.ViewGroup r2 = new Flow(this);
+        r2.addView(Ui.button(this, "Скрыть/показать (новый механизм)", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                toggleBar();
+            }
+        }));
+        col.addView(r2);
+
+        TextView intro2 = new TextView(this);
+        intro2.setTextSize(15);
+        intro2.setText("Проверка найденного в APK погодного виджета механизма: обычный broadcast "
+                + "ACTION_HIDE_STATUS_BAR/ACTION_SHOW_STATUS_BAR, без root и adb. Нажали — прячет или "
+                + "показывает, запоминает состояние. Тест в машине: нажать, свернуть в другое приложение "
+                + "(например YouTube) и посмотреть, вернулся бар сам или нет — это покажет, глобальный "
+                + "переключатель или привязан к этому приложению.");
+        col.addView(intro2);
+
         TextView intro = new TextView(this);
         intro.setTextSize(15);
         intro.setText("Откроется тестовое окно на весь экран. Статус-бар должен скрыться. "
@@ -79,6 +97,31 @@ public class BarHideActivity extends Activity {
     protected void onResume() {
         super.onResume();
         body.setText(Privacy.scrub(Store.bar));
+    }
+
+    private static final String PREFS = "bar_hide";
+    private static final String KEY_HIDDEN = "hidden";
+    private static final String ACTION_HIDE_BAR = "com.chinatsp.sytemui.ACTION_HIDE_STATUS_BAR";
+    private static final String ACTION_SHOW_BAR = "com.chinatsp.sytemui.ACTION_SHOW_STATUS_BAR";
+
+    private void toggleBar() {
+        android.content.SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        boolean nowHidden = !p.getBoolean(KEY_HIDDEN, false);
+        Intent i = new Intent(nowHidden ? ACTION_HIDE_BAR : ACTION_SHOW_BAR);
+        i.putExtra("packageName", getPackageName());
+        try {
+            sendBroadcast(i);
+            p.edit().putBoolean(KEY_HIDDEN, nowHidden).apply();
+            String msg = (nowHidden ? "Отправлено: ПРЯЧУ (" : "Отправлено: ПОКАЗЫВАЮ (") + i.getAction() + ")";
+            note.setText(msg);
+            Store.bar = Store.bar + "\n=== кнопка статус-бара ===\n" + now() + " " + msg + "\n";
+        } catch (Throwable t) {
+            note.setText("Broadcast не прошёл: " + t);
+        }
+    }
+
+    private static String now() {
+        return new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(new java.util.Date());
     }
 
     private void checkPolicy() {
