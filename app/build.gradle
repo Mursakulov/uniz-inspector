@@ -12,8 +12,8 @@ android {
         // targetSdk 28 on purpose: same as PhoneDrop. Head unit runs Android 9 (SDK 28); this keeps
         // legacy storage and lets screen capture work without a foreground service there.
         targetSdk 28
-        versionCode 7
-        versionName '0.7'
+        versionCode 8
+        versionName '0.8'
     }
 
     // Permanent signing key (kept in GitHub secrets, never in the repo). Without the secrets the build
