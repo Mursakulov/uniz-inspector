@@ -85,6 +85,7 @@
 (ничего не собирается, пока владелец не даст отмашку; список пополняется по ходу обсуждения)
 
 1. Кнопка-тумблер статус-бара (для теста сейчас — в Inspector; в финале отдельное мелкое приложение, как «Кнопка назад»): по нажатию шлёт `com.chinatsp.sytemui.ACTION_HIDE_STATUS_BAR`, по повторному — `ACTION_SHOW_STATUS_BAR` (экстра packageName). Перед реализацией — обязательный тест в машине (см. чек-лист тестов): глобальный ли это переключатель (держится при переходе на другие приложения) или привязан к foreground-приложению (слетает при переключении). Без этого теста делать кнопку бессмысленно.
+   Архитектура финального мини-приложения (решает проблему живучести на корню, не борется с ней): одна Activity с прозрачной темой (`Theme.Translucent.NoDisplay`, без UI), при запуске читает флаг в SharedPreferences, шлёт HIDE или SHOW (переключая флаг), сразу `finish()`. Никакого фонового сервиса — нечему умирать, нечего защищать.
 2. Кнопка «Выгрузить APK пакета» — копирует base.apk выбранных пакетов в Download. Список кандидатов: dvrcamera, media.scan, uploadservice, oushangCos1, filemanager, launcher, systemui, settings, dashboard, навигатор cn.loopon.app.navi (+ cn.loopon.app.server, cn.loopon.app.travel), automate, customscene, drivercenter (на всякий случай).
 2. Read-only HTTP/RTSP-проба соседа 192.168.3.101 (заголовки, типовые пути, RTSP OPTIONS/DESCRIBE).
 3. Расширить «Снимок A / Снимок B» до: Settings (System/Secure/Global целиком), системные свойства, список окон.
