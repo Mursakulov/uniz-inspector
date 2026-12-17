@@ -95,10 +95,16 @@ public class MainActivity extends Activity {
         sv.addView(fileList);
         col.addView(sv, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
+        String ver = "?";
+        try {
+            ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Throwable ignore) {
+        }
         TextView author = new TextView(this);
-        author.setText("UNI-Z DVR Export | Ceyhun Mursakulov");
+        author.setText("UNI-Z DVR Export v" + ver + " | Ceyhun Mursakulov");
         author.setTextSize(12);
         author.setTextColor(Color.DKGRAY);
+        author.setGravity(android.view.Gravity.CENTER);
         LinearLayout.LayoutParams authorLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         authorLp.topMargin = dp(8);
