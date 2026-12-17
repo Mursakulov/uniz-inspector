@@ -94,6 +94,16 @@ public class MainActivity extends Activity {
         fileList.setOrientation(LinearLayout.VERTICAL);
         sv.addView(fileList);
         col.addView(sv, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        TextView author = new TextView(this);
+        author.setText("UNI-Z DVR Export | Ceyhun Mursakulov");
+        author.setTextSize(12);
+        author.setTextColor(Color.DKGRAY);
+        LinearLayout.LayoutParams authorLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        authorLp.topMargin = dp(8);
+        col.addView(author, authorLp);
+
         setContentView(col);
 
         refreshDestinations();
