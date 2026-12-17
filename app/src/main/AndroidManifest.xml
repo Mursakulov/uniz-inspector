@@ -14,10 +14,12 @@
     <uses-permission android:name="android.permission.BLUETOOTH" />
 
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+    <!-- DVR module's own HTTP API (192.168.3.101:7788) is plain http://, same as com.chinatsp.dvrcamera itself -->
     <application
         android:allowBackup="false"
         android:label="@string/app_name"
         android:requestLegacyExternalStorage="true"
+        android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
         <activity
