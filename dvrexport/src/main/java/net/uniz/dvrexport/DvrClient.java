@@ -1,0 +1,242 @@
+package net.uniz.dvrexport;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Minimal client for the dash-cam/DVR module's own HTTP+JSON protocol (цель A).
+ * <p>
+ * This is not guesswork: it mirrors the factory app com.chinatsp.dvrcamera's own code
+ * (classes NetUtil / FileRequestBean / FileListBean / PushUtil), read by decompiling the
+ * APK extracted from the head unit. The module runs a plain, unauthenticated HTTP server at
+ * {@link #HOST} (reachable from the head unit itself over interface usb1; head unit's own
+ * address on that link is 192.168.3.99, the module is 192.168.3.101). Listing is a POST with a
+ * JSON body; every listed file's filePath/thumbnailPath are themselves already direct,
+ * unauthenticated download URLs on the same host — the factory app downloads a file with
+ * nothing more than {@code new URL(filePath).openConnection().getInputStream()}, which is
+ * exactly what {@link #download} does below.
+ * <p>
+ * Not yet confirmed on real hardware: whether a third-party app's process can reach this host
+ * the same way the factory app does, and whether the response fields below are complete for
+ * every firmware variant. Both are meant to be settled by one in-car test, not more reading.
+ */
+final class DvrClient {
+    static final String HOST = "http://192.168.3.101:7788";
+    private static final String GET_FILE_LIST_URL = HOST + "/getFileList";
+    private static final int STATUS_OK = 0;
+    private static final int CONNECT_TIMEOUT_MS = 10000;
+    private static final int READ_TIMEOUT_MS = 20000;
+
+    // FileRequestBean.dirType — recording category. There is no single "show everything" value on
+    // the wire; "all" means asking once per category and merging (see Dvr.allDirTypes()).
+    static final int DIR_PHOTO = 0;
+    static final int DIR_CYCLE = 1;       // обычная (кольцевая) запись
+    static final int DIR_EMERGENCY = 2;   // по удару / SOS
+    static final int DIR_DAS = 3;         // по срабатыванию ассистента водителя
+    static final int DIR_CAM = 4;         // прочая запись с камер
+
+    static final int FILE_TYPE_ALL = 3;
+    static final int CHANNEL_ALL = 5;
+
+    private DvrClient() {
+    }
+
+    static String dirTypeName(int t) {
+        switch (t) {
+            case DIR_PHOTO:
+                return "Фото";
+            case DIR_CYCLE:
+                return "Обычная запись";
+            case DIR_EMERGENCY:
+                return "Экстренная (удар/SOS)";
+            case DIR_DAS:
+                return "ДАС (ассистент водителя)";
+            case DIR_CAM:
+                return "Камера";
+            default:
+                return "тип " + t;
+        }
+    }
+
+    /** All known categories, in the order worth checking (loop recording first — it is the biggest and most routine). */
+    static int[] allDirTypes() {
+        return new int[]{DIR_CYCLE, DIR_EMERGENCY, DIR_DAS, DIR_CAM, DIR_PHOTO};
+    }
+
+    static final class FileInfo {
+        String id = "";
+        String fileName = "";
+        String thumbnailPath = "";
+        String filePath = "";
+        long fileSize;
+        int dirType;
+        int fileType;
+        int channel;
+        long createTime; // epoch millis
+    }
+
+    static final class ListResult {
+        boolean ok;
+        String error;
+        int dirType;
+        int statue = -1;
+        String message = "";
+        int returnFileNum;
+        int totalFileNum;
+        final List<FileInfo> files = new ArrayList<>();
+    }
+
+    /** One blocking HTTP call — always run off the UI thread. */
+    static ListResult getFileList(int dirType, int pageSize) {
+        ListResult r = new ListResult();
+        r.dirType = dirType;
+        try {
+            JSONObject req = new JSONObject();
+            JSONObject dateScope = new JSONObject();
+            dateScope.put("StartDate", "1970-01-01 00:00:00");
+            dateScope.put("EndDate", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date()));
+            req.put("dateScope", dateScope);
+            req.put("index", 0);
+            req.put("pageSize", pageSize);
+            req.put("dirType", dirType);
+            req.put("fileType", FILE_TYPE_ALL);
+            req.put("channel", CHANNEL_ALL);
+
+            String body = postJson(GET_FILE_LIST_URL, req.toString());
+            JSONObject resp = new JSONObject(body);
+            r.statue = resp.optInt("statue", -1);
+            if (r.statue != STATUS_OK) {
+                r.ok = false;
+                r.error = "сервер вернул statue=" + r.statue + (resp.has("message") ? (", " + resp.optString("message")) : "");
+                return r;
+            }
+            r.message = resp.optString("message", "");
+            r.returnFileNum = resp.optInt("returnFileNum", 0);
+            r.totalFileNum = resp.optInt("totalFileNum", 0);
+            JSONArray data = resp.optJSONArray("data");
+            if (data != null) {
+                for (int i = 0; i < data.length(); i++) {
+                    JSONObject entry = data.getJSONObject(i);
+                    JSONArray files = entry.optJSONArray("file");
+                    if (files == null) continue;
+                    for (int j = 0; j < files.length(); j++) {
+                        JSONObject f = files.getJSONObject(j);
+                        FileInfo fi = new FileInfo();
+                        fi.id = f.optString("id", "");
+                        fi.fileName = f.optString("fileName", "file_" + i + "_" + j);
+                        fi.thumbnailPath = f.optString("thumbnailPath", "");
+                        fi.filePath = f.optString("filePath", "");
+                        fi.fileSize = f.optLong("fileSize", 0);
+                        fi.dirType = f.optInt("dirType", dirType);
+                        fi.fileType = f.optInt("fileType", 0);
+                        fi.channel = f.optInt("channel", 0);
+                        fi.createTime = f.optLong("createTime", 0) * 1000L;
+                        r.files.add(fi);
+                    }
+                }
+            }
+            r.ok = true;
+        } catch (Throwable t) {
+            r.ok = false;
+            r.error = t.getClass().getSimpleName() + ": " + t.getMessage();
+        }
+        return r;
+    }
+
+    private static String postJson(String url, String json) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        try {
+            c.setRequestMethod("POST");
+            c.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            c.setReadTimeout(READ_TIMEOUT_MS);
+            c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            c.setDoOutput(true);
+            byte[] b = json.getBytes(StandardCharsets.UTF_8);
+            c.setFixedLengthStreamingMode(b.length);
+            OutputStream os = c.getOutputStream();
+            try {
+                os.write(b);
+            } finally {
+                os.close();
+            }
+            int code = c.getResponseCode();
+            InputStream in = (code >= 200 && code < 300) ? c.getInputStream() : c.getErrorStream();
+            if (in == null) throw new IOException("HTTP " + code + ", пустой ответ");
+            return readAll(in);
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    private static String readAll(InputStream in) throws IOException {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) != -1) bos.write(buf, 0, n);
+        in.close();
+        return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+    }
+
+    interface Progress {
+        /** Called repeatedly on a background thread; return false to cancel the download. */
+        boolean onProgress(long written, long total);
+    }
+
+    /**
+     * Plain unauthenticated GET on file.filePath — exactly what com.chinatsp.dvrcamera's own
+     * PushUtil.startPush() does. Writes to a .part file first, then renames, so a cancelled or
+     * failed download never leaves a half-written file under the final name.
+     */
+    static void download(FileInfo file, File dest, Progress progress) throws IOException {
+        if (file.filePath == null || file.filePath.isEmpty()) throw new IOException("у файла нет filePath");
+        HttpURLConnection c = (HttpURLConnection) new URL(file.filePath).openConnection();
+        File tmp = new File(dest.getParentFile(), dest.getName() + ".part");
+        try {
+            c.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            c.setReadTimeout(READ_TIMEOUT_MS);
+            int code = c.getResponseCode();
+            if (code < 200 || code >= 300) throw new IOException("HTTP " + code + " от модуля регистратора");
+            long total = c.getContentLength() > 0 ? c.getContentLength() : file.fileSize;
+            InputStream in = new BufferedInputStream(c.getInputStream());
+            OutputStream out = new FileOutputStream(tmp);
+            long written = 0;
+            try {
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) != -1) {
+                    out.write(buf, 0, n);
+                    written += n;
+                    if (progress != null && !progress.onProgress(written, total)) {
+                        throw new IOException("отменено");
+                    }
+                }
+            } finally {
+                out.close();
+                in.close();
+            }
+            if (!tmp.renameTo(dest)) {
+                throw new IOException("скачано, но не удалось переименовать " + tmp.getName() + " -> " + dest.getName());
+            }
+        } finally {
+            c.disconnect();
+            if (tmp.exists()) //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+        }
+    }
+}

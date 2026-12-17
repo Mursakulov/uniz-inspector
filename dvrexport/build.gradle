@@ -1,0 +1,28 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'net.uniz.dvrexport'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'net.uniz.dvrexport'
+        // Same target as UniZ Inspector: head unit runs Android 9 (SDK 28), legacy storage lets
+        // the app write directly to internal memory / a plugged-in USB flash drive.
+        minSdk 21
+        targetSdk 28
+        versionCode 1
+        versionName '0.1'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}

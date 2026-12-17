@@ -35,10 +35,15 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon assembleDebug
           VER=$(grep -oP "versionName '\K[^']+" app/build.gradle)
+          DVR_VER=$(grep -oP "versionName '\K[^']+" dvrexport/build.gradle)
           mkdir -p out
           cp app/build/outputs/apk/debug/app-debug.apk "out/UniZInspector-v$VER-b${{ github.run_number }}.apk"
+          cp dvrexport/build/outputs/apk/debug/dvrexport-debug.apk "out/UniZDvrExport-v$DVR_VER-b${{ github.run_number }}.apk"
           ls -l out
-          "$ANDROID_HOME"/build-tools/$(ls "$ANDROID_HOME"/build-tools | sort -V | tail -1)/apksigner verify --print-certs "out/UniZInspector-v$VER-b${{ github.run_number }}.apk" | grep -i "SHA-256"
+          APKSIGNER="$ANDROID_HOME"/build-tools/$(ls "$ANDROID_HOME"/build-tools | sort -V | tail -1)/apksigner
+          for f in out/*.apk; do
+            "$APKSIGNER" verify --print-certs "$f" | grep -i "SHA-256"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: UniZInspector-apk
