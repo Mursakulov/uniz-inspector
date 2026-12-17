@@ -47,6 +47,7 @@ public class MainActivity extends Activity {
         col.addView(row("7. Приборная панель: второй экран и тесты", ClusterActivity.class));
         col.addView(row("8. Скрытие статус-бара", BarHideActivity.class));
         col.addView(row("9. Выгрузить APK пакетов", ExportApkActivity.class));
+        col.addView(row("10. Ролики регистратора: список и скачивание (черновик, цель A)", DvrActivity.class));
 
         setContentView(scroll);
         Actions.askStorage(this, 5);

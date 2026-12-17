@@ -81,6 +81,10 @@
             android:name=".ExportApkActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density"
             android:exported="false" />
+        <activity
+            android:name=".DvrActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density"
+            android:exported="false" />
 
         <service
             android:name=".InspectorAccessibilityService"
