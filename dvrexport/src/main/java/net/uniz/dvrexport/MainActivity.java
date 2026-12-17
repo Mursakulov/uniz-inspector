@@ -44,6 +44,9 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         askStorage();
 
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(12);
@@ -52,7 +55,9 @@ public class MainActivity extends Activity {
         TextView title = new TextView(this);
         title.setText("UNI-Z DVR Export");
         title.setTextSize(20);
-        col.addView(title);
+        title.setGravity(android.view.Gravity.CENTER);
+        col.addView(title, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         LinearLayout categories = new LinearLayout(this);
         categories.setOrientation(LinearLayout.VERTICAL);
@@ -89,11 +94,14 @@ public class MainActivity extends Activity {
                 + DvrClient.HOST + ").");
         col.addView(status);
 
-        ScrollView sv = new ScrollView(this);
         fileList = new LinearLayout(this);
         fileList.setOrientation(LinearLayout.VERTICAL);
-        sv.addView(fileList);
-        col.addView(sv, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        col.addView(fileList);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(col);
+        root.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
         String ver = "?";
         try {
@@ -108,9 +116,12 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams authorLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         authorLp.topMargin = dp(8);
-        col.addView(author, authorLp);
+        authorLp.bottomMargin = dp(8);
+        authorLp.leftMargin = pad;
+        authorLp.rightMargin = pad;
+        root.addView(author, authorLp);
 
-        setContentView(col);
+        setContentView(root);
 
         refreshDestinations();
     }
