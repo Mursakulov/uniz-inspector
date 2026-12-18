@@ -88,6 +88,12 @@ public class DvrActivity extends Activity {
                 showProcMounts();
             }
         }));
+        top.addView(Ui.button(this, "Проверить getNewestFile/getCalenderParam", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                checkAltEndpoints();
+            }
+        }));
         col.addView(top);
 
         TextView destLabel = new TextView(this);
@@ -416,6 +422,59 @@ public class DvrActivity extends Activity {
                         sb.append("        (listFiles внутри = null)\n");
                     }
                 }
+            }
+            sb.append("\n");
+        }
+        return sb.toString();
+    }
+
+    // ---------------------------------------------------------------- alternate endpoints
+    //
+    // /proc/mounts showed no SD card or USB disk mounted anywhere in Android's own filesystem at
+    // all — only internal eMMC partitions. So the card really is only reachable through the
+    // network module, which means the earlier empty getFileList result deserves a second look via
+    // two endpoints we hadn't tried: getNewestFile (no date range, no paging — just "newest file in
+    // this category") and getCalenderParam (which dates actually have recordings). If either shows
+    // real data while getFileList stays empty, that pins the bug to the listing endpoint itself.
+
+    private void checkAltEndpoints() {
+        status.setText("Проверяю getNewestFile и getCalenderParam по всем категориям...");
+        fileList.removeAllViews();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final String report = doCheckAltEndpoints();
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        status.setText(report);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private String doCheckAltEndpoints() {
+        StringBuilder sb = new StringBuilder();
+        for (int dirType : DvrClient.allDirTypes()) {
+            sb.append("=== ").append(DvrClient.dirTypeName(dirType)).append(" ===\n");
+
+            DvrClient.RawResult newest = DvrClient.getNewestFile(dirType);
+            sb.append("getNewestFile →\n");
+            if (!newest.error.isEmpty()) {
+                sb.append("  ошибка: ").append(newest.error).append("\n");
+            } else {
+                sb.append("  запрос:  ").append(newest.rawRequest).append("\n");
+                sb.append("  ответ:   ").append(truncate(newest.rawResponse, 1000)).append("\n");
+            }
+
+            DvrClient.RawResult cal = DvrClient.getCalenderParam(dirType);
+            sb.append("getCalenderParam →\n");
+            if (!cal.error.isEmpty()) {
+                sb.append("  ошибка: ").append(cal.error).append("\n");
+            } else {
+                sb.append("  запрос:  ").append(cal.rawRequest).append("\n");
+                sb.append("  ответ:   ").append(truncate(cal.rawResponse, 1000)).append("\n");
             }
             sb.append("\n");
         }

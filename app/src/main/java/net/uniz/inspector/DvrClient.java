@@ -39,6 +39,8 @@ import java.util.Locale;
 final class DvrClient {
     static final String HOST = "http://192.168.3.101:7788";
     private static final String GET_FILE_LIST_URL = HOST + "/getFileList";
+    private static final String GET_NEWEST_FILE_URL = HOST + "/getNewestFile";
+    private static final String GET_CALENDER_PARAM_URL = HOST + "/getCalenderParam";
     private static final int STATUS_OK = 0;
     private static final int CONNECT_TIMEOUT_MS = 10000;
     private static final int READ_TIMEOUT_MS = 20000;
@@ -195,6 +197,59 @@ final class DvrClient {
             r.ok = true;
         } catch (Throwable t) {
             r.ok = false;
+            r.error = t.getClass().getSimpleName() + ": " + t.getMessage();
+        }
+        return r;
+    }
+
+    static final class RawResult {
+        String rawRequest = "";
+        String rawResponse = "";
+        String error = "";
+    }
+
+    /**
+     * NetUtil.getNewsFile — a completely separate endpoint from getFileList: no date range, no
+     * pagination, just "give me the single newest file in this category". If the paginated list
+     * is empty for a reason specific to how it searches (date range, index/paging), this endpoint
+     * sidesteps all of that and should still answer honestly if there really is nothing, or expose
+     * a difference if there isn't.
+     */
+    static RawResult getNewestFile(int dirType) {
+        RawResult r = new RawResult();
+        try {
+            JSONObject req = new JSONObject();
+            req.put("dirType", dirType);
+            req.put("fileType", dirType == DIR_PHOTO ? FILE_TYPE_PHOTO : FILE_TYPE_VIDEO);
+            req.put("channel", CHANNEL_ALL);
+            r.rawRequest = req.toString();
+            r.rawResponse = postJson(GET_NEWEST_FILE_URL, req.toString());
+        } catch (Throwable t) {
+            r.error = t.getClass().getSimpleName() + ": " + t.getMessage();
+        }
+        return r;
+    }
+
+    /**
+     * NetUtil.getCalenderParam — asks the module which dates actually have recordings for this
+     * category, instead of asking for the files themselves. If this comes back with real dates but
+     * getFileList still returns nothing for those same dates, that pins the bug down to the listing
+     * endpoint specifically rather than "there is nothing on the card".
+     */
+    static RawResult getCalenderParam(int dirType) {
+        RawResult r = new RawResult();
+        try {
+            JSONObject req = new JSONObject();
+            JSONObject dateScope = new JSONObject();
+            dateScope.put("StartDate", "1970-01-01 00:00:00");
+            dateScope.put("EndDate", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date()));
+            req.put("dateScope", dateScope);
+            req.put("dirType", dirType);
+            req.put("fileType", dirType == DIR_PHOTO ? FILE_TYPE_PHOTO : FILE_TYPE_VIDEO);
+            req.put("channel", CHANNEL_ALL);
+            r.rawRequest = req.toString();
+            r.rawResponse = postJson(GET_CALENDER_PARAM_URL, req.toString());
+        } catch (Throwable t) {
             r.error = t.getClass().getSimpleName() + ": " + t.getMessage();
         }
         return r;
