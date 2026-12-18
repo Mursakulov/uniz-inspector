@@ -76,6 +76,12 @@ public class DvrActivity extends Activity {
                 scanLocalFolders();
             }
         }));
+        top.addView(Ui.button(this, "Проверить /mnt/media_rw/udisk_dvr напрямую", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                checkKnownDvrPaths();
+            }
+        }));
         col.addView(top);
 
         TextView destLabel = new TextView(this);
@@ -306,6 +312,106 @@ public class DvrActivity extends Activity {
                     }
                 }
             }
+        }
+        return sb.toString();
+    }
+
+    // ---------------------------------------------------------------- direct known-path check
+    //
+    // The factory app hardcodes /mnt/media_rw/udisk_apa as the root for a SIBLING video feature
+    // (parking-assist sentry clips — UploadUtil.root), and BuiltinCameraManager's own storage
+    // broadcast receiver explicitly checks for the string "udisk_dvr" in MEDIA_MOUNTED/MEDIA_EJECT
+    // URIs. Together that's strong evidence the DVR's real storage is a separate mounted volume
+    // literally named udisk_dvr — not a plain folder under /storage/emulated/0. The earlier scan
+    // (doScanLocalFolders) could miss it: it only looks at /mnt/media_rw's children if
+    // listFiles() on /mnt/media_rw itself succeeds, and a third-party app is often denied that
+    // directory *listing* even when it CAN read a specific known child path directly. This checks
+    // the exact candidate paths with no dependency on listing their parent first.
+
+    private static final String[] KNOWN_DVR_PATHS = {
+            "/mnt/media_rw/udisk_dvr",
+            "/mnt/media_rw/udisk_apa",
+            "/storage/udisk_dvr",
+            "/mnt/udisk_dvr",
+            "/mnt/runtime/default/udisk_dvr",
+            "/storage/emulated/0/udisk_dvr",
+    };
+
+    private void checkKnownDvrPaths() {
+        status.setText("Проверяю конкретные пути напрямую...");
+        fileList.removeAllViews();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final String report = doCheckKnownDvrPaths();
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        status.setText(report);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private String doCheckKnownDvrPaths() {
+        StringBuilder sb = new StringBuilder();
+        for (String path : KNOWN_DVR_PATHS) {
+            File f = new File(path);
+            sb.append(path).append("\n");
+            boolean exists;
+            try {
+                exists = f.exists();
+            } catch (Throwable t) {
+                sb.append("  exists() бросил исключение: ").append(t).append("\n\n");
+                continue;
+            }
+            sb.append("  exists=").append(exists)
+                    .append(" isDirectory=").append(f.isDirectory())
+                    .append(" canRead=").append(f.canRead())
+                    .append(" canExecute=").append(f.canExecute())
+                    .append("\n");
+            if (!exists) {
+                sb.append("\n");
+                continue;
+            }
+            File[] kids;
+            try {
+                kids = f.listFiles();
+            } catch (Throwable t) {
+                sb.append("  listFiles() бросил исключение: ").append(t).append("\n\n");
+                continue;
+            }
+            if (kids == null) {
+                sb.append("  listFiles() = null (есть, но доступ к содержимому запрещён)\n\n");
+                continue;
+            }
+            sb.append("  Содержимое (").append(kids.length).append("):\n");
+            for (File k : kids) {
+                sb.append("    ").append(k.getName()).append(k.isDirectory() ? "/" : "").append("\n");
+                // Один уровень вглубь — если это и есть корень регистратора, тут должны быть
+                // NOR/EVT/PHO/ADS с настоящими файлами внутри.
+                if (k.isDirectory()) {
+                    File[] inner;
+                    try {
+                        inner = k.listFiles();
+                    } catch (Throwable t) {
+                        inner = null;
+                    }
+                    if (inner != null) {
+                        for (int i = 0; i < Math.min(5, inner.length); i++) {
+                            File it = inner[i];
+                            sb.append("        ").append(it.getName())
+                                    .append("  (").append(DateFormat.format("yyyy-MM-dd HH:mm:ss", new Date(it.lastModified())))
+                                    .append(", ").append(it.length()).append(" Б)\n");
+                        }
+                        if (inner.length > 5) sb.append("        … и ещё ").append(inner.length - 5).append("\n");
+                    } else if (inner == null && k.isDirectory()) {
+                        sb.append("        (listFiles внутри = null)\n");
+                    }
+                }
+            }
+            sb.append("\n");
         }
         return sb.toString();
     }
