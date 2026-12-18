@@ -178,18 +178,29 @@ public class EvsProbeActivity extends Activity {
                 return api.getSdcardState();
             }
         });
-        call("getSdcardSize(0) [NOR]", new Call<Long>() {
-            @Override
-            public Long run() throws RemoteException {
-                return api.getSdcardSize(0);
-            }
-        });
-        call("getSdcardUsedAmount(0) [NOR]", new Call<Long>() {
-            @Override
-            public Long run() throws RemoteException {
-                return api.getSdcardUsedAmount(0);
-            }
-        });
+        final String[] typeNames = {"NOR", "EVT", "PHO", "ADS"};
+        for (int t = 0; t < typeNames.length; t++) {
+            final int type = t;
+            final String name = typeNames[t];
+            call("getSdcardSize(" + type + ") [" + name + "]", new Call<Long>() {
+                @Override
+                public Long run() throws RemoteException {
+                    return api.getSdcardSize(type);
+                }
+            });
+            call("getSdcardUsedAmount(" + type + ") [" + name + "]", new Call<Long>() {
+                @Override
+                public Long run() throws RemoteException {
+                    return api.getSdcardUsedAmount(type);
+                }
+            });
+            call("isTypeRecording(" + type + ") [" + name + "]", new Call<Boolean>() {
+                @Override
+                public Boolean run() throws RemoteException {
+                    return api.isTypeRecording(type);
+                }
+            });
+        }
         call("getCameraState()", new Call<Integer>() {
             @Override
             public Integer run() throws RemoteException {
@@ -202,16 +213,16 @@ public class EvsProbeActivity extends Activity {
                 return api.isRecording();
             }
         });
-        call("isTypeRecording(0) [NOR]", new Call<Boolean>() {
+        call("getVideoDuration(0) [NOR]", new Call<Integer>() {
             @Override
-            public Boolean run() throws RemoteException {
-                return api.isTypeRecording(0);
+            public Integer run() throws RemoteException {
+                return api.getVideoDuration(0);
             }
         });
-        call("isTypeRecording(1) [EVT]", new Call<Boolean>() {
+        call("getPreviewMode()", new Call<Integer>() {
             @Override
-            public Boolean run() throws RemoteException {
-                return api.isTypeRecording(1);
+            public Integer run() throws RemoteException {
+                return api.getPreviewMode();
             }
         });
     }
