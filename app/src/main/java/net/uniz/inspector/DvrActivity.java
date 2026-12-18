@@ -82,6 +82,12 @@ public class DvrActivity extends Activity {
                 checkKnownDvrPaths();
             }
         }));
+        top.addView(Ui.button(this, "Показать /proc/mounts", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showProcMounts();
+            }
+        }));
         col.addView(top);
 
         TextView destLabel = new TextView(this);
@@ -414,6 +420,75 @@ public class DvrActivity extends Activity {
             sb.append("\n");
         }
         return sb.toString();
+    }
+
+    // ---------------------------------------------------------------- /proc/mounts
+    //
+    // Guessing mount-point names (udisk_dvr, udisk_apa) came up empty — none of those paths exist
+    // at all on this unit. Rather than guess more names, read the real mount table directly:
+    // /proc/mounts is a plain file (not a directory listing), so it's usually readable by any app
+    // regardless of the storage-permission walls that block listFiles() on /mnt or /storage. This
+    // shows the real device/mount-point name, whatever it actually is on this firmware.
+
+    private void showProcMounts() {
+        status.setText("Читаю /proc/mounts...");
+        fileList.removeAllViews();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final String report = doShowProcMounts();
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        status.setText(report);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private String doShowProcMounts() {
+        StringBuilder sb = new StringBuilder();
+        String raw = readWholeFile("/proc/mounts");
+        if (raw == null) raw = readWholeFile("/proc/self/mounts");
+        if (raw == null) {
+            sb.append("Не удалось прочитать ни /proc/mounts, ни /proc/self/mounts (доступ запрещён или файла нет).\n");
+            return sb.toString();
+        }
+        String[] lines = raw.split("\n");
+        sb.append("Всего строк в таблице монтирования: ").append(lines.length).append("\n\n");
+
+        sb.append("--- Строки, похожие на хранилище регистратора/карты (dvr, cam, evs, media_rw, sdcard, usb, vold) ---\n");
+        boolean any = false;
+        for (String line : lines) {
+            String low = line.toLowerCase();
+            if (low.contains("dvr") || low.contains("cam") || low.contains("evs") || low.contains("media_rw")
+                    || low.contains("sdcard") || low.contains("usb") || low.contains("vold") || low.contains("udisk")) {
+                sb.append(line).append("\n");
+                any = true;
+            }
+        }
+        if (!any) sb.append("(ничего не совпало по ключевым словам)\n");
+
+        sb.append("\n--- Весь /proc/mounts целиком ---\n").append(raw);
+        return sb.toString();
+    }
+
+    private static String readWholeFile(String path) {
+        File f = new File(path);
+        if (!f.exists()) return null;
+        try {
+            java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(f));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = br.readLine()) != null) {
+                sb.append(line).append("\n");
+            }
+            br.close();
+            return sb.toString();
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     /** Depth-limited search for directories named NOR/EVT/PHO/ADS (case-insensitive). */
