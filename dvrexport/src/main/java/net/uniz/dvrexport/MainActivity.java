@@ -249,7 +249,7 @@ public class MainActivity extends Activity {
                 final List<DvrClient.FileInfo> all = new ArrayList<>();
                 final StringBuilder errors = new StringBuilder();
                 for (int dirType : dirTypes) {
-                    DvrClient.ListResult r = DvrClient.getFileList(dirType, 200);
+                    DvrClient.ListResult r = DvrClient.getAllFiles(dirType);
                     if (r.ok) {
                         all.addAll(r.files);
                     } else {

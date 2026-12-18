@@ -110,8 +110,35 @@ final class DvrClient {
         final List<FileInfo> files = new ArrayList<>();
     }
 
+    // Factory AlbumBrowerFragment always queries with pageSize=30 (FileRequestBean's default) and
+    // never anything else for this screen — our earlier pageSize=200 was a protocol difference the
+    // factory app never actually exercises. Mirror it exactly and page through with index instead.
+    private static final int PAGE_SIZE = 30;
+    private static final int MAX_PAGES = 50; // safety cap — 1500 files per category is already a lot
+
+    /** Pages through getFileList (pageSize=30, like the factory app) until the server says no more. */
+    static ListResult getAllFiles(int dirType) {
+        ListResult all = new ListResult();
+        all.dirType = dirType;
+        all.ok = true;
+        int index = 0;
+        for (int page = 0; page < MAX_PAGES; page++) {
+            ListResult r = getFileList(dirType, index, PAGE_SIZE);
+            if (!r.ok) {
+                return r; // surface the failure as-is (e.g. statue=-1 for ДАС)
+            }
+            all.files.addAll(r.files);
+            all.returnFileNum += r.returnFileNum;
+            all.totalFileNum = r.totalFileNum;
+            all.message = r.message;
+            if (r.returnFileNum < PAGE_SIZE) break; // last page
+            index++;
+        }
+        return all;
+    }
+
     /** One blocking HTTP call — always run off the UI thread. */
-    static ListResult getFileList(int dirType, int pageSize) {
+    static ListResult getFileList(int dirType, int index, int pageSize) {
         ListResult r = new ListResult();
         r.dirType = dirType;
         try {
@@ -120,7 +147,7 @@ final class DvrClient {
             dateScope.put("StartDate", "1970-01-01 00:00:00");
             dateScope.put("EndDate", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date()));
             req.put("dateScope", dateScope);
-            req.put("index", 0);
+            req.put("index", index);
             req.put("pageSize", pageSize);
             req.put("dirType", dirType);
             req.put("fileType", dirType == DIR_PHOTO ? FILE_TYPE_PHOTO : FILE_TYPE_VIDEO);
