@@ -108,6 +108,8 @@ final class DvrClient {
         int returnFileNum;
         int totalFileNum;
         final List<FileInfo> files = new ArrayList<>();
+        String rawRequest = "";   // exact JSON we sent, for diagnostics
+        String rawResponse = "";  // exact JSON the server sent back, for diagnostics
     }
 
     // Factory AlbumBrowerFragment always queries with pageSize=30 (FileRequestBean's default) and
@@ -131,6 +133,8 @@ final class DvrClient {
             all.returnFileNum += r.returnFileNum;
             all.totalFileNum = r.totalFileNum;
             all.message = r.message;
+            all.rawRequest = r.rawRequest;
+            all.rawResponse = r.rawResponse;
             if (r.returnFileNum < PAGE_SIZE) break; // last page
             index++;
         }
@@ -152,8 +156,10 @@ final class DvrClient {
             req.put("dirType", dirType);
             req.put("fileType", dirType == DIR_PHOTO ? FILE_TYPE_PHOTO : FILE_TYPE_VIDEO);
             req.put("channel", CHANNEL_ALL);
+            r.rawRequest = req.toString();
 
             String body = postJson(GET_FILE_LIST_URL, req.toString());
+            r.rawResponse = body;
             JSONObject resp = new JSONObject(body);
             r.statue = resp.optInt("statue", -1);
             if (r.statue != STATUS_OK) {

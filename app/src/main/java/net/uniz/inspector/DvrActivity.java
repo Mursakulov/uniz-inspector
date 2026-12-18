@@ -84,15 +84,19 @@ public class DvrActivity extends Activity {
         col.addView(destScroll);
 
         status = new TextView(this);
-        status.setTextSize(14);
+        status.setTextSize(13);
+        status.setTextIsSelectable(true); // so the raw JSON diagnostics can be long-pressed and copied
         status.setText("Выберите категорию выше, чтобы получить список файлов с модуля регистратора ("
                 + DvrClient.HOST + ").");
-        col.addView(status);
 
         ScrollView sv = new ScrollView(this);
+        LinearLayout svCol = new LinearLayout(this);
+        svCol.setOrientation(LinearLayout.VERTICAL);
+        svCol.addView(status);
         fileList = new LinearLayout(this);
         fileList.setOrientation(LinearLayout.VERTICAL);
-        sv.addView(fileList);
+        svCol.addView(fileList);
+        sv.addView(svCol);
         col.addView(sv, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(col);
 
@@ -186,6 +190,7 @@ public class DvrActivity extends Activity {
             public void run() {
                 final List<DvrClient.FileInfo> all = new ArrayList<>();
                 final StringBuilder errors = new StringBuilder();
+                final StringBuilder diag = new StringBuilder();
                 for (int dirType : dirTypes) {
                     DvrClient.ListResult r = DvrClient.getAllFiles(dirType);
                     if (r.ok) {
@@ -193,22 +198,31 @@ public class DvrActivity extends Activity {
                     } else {
                         errors.append(DvrClient.dirTypeName(dirType)).append(": ").append(r.error).append("\n");
                     }
+                    diag.append("=== ").append(DvrClient.dirTypeName(dirType)).append(" ===\n")
+                            .append("→ ").append(truncate(r.rawRequest, 500)).append("\n")
+                            .append("← ").append(truncate(r.rawResponse, 1500)).append("\n\n");
                 }
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
-                        showFiles(all, errors.toString());
+                        showFiles(all, errors.toString(), diag.toString());
                     }
                 });
             }
         }).start();
     }
 
-    private void showFiles(List<DvrClient.FileInfo> files, String errors) {
+    private static String truncate(String s, int max) {
+        if (s == null) return "";
+        return s.length() > max ? s.substring(0, max) + "…[обрезано]" : s;
+    }
+
+    private void showFiles(List<DvrClient.FileInfo> files, String errors, String diag) {
         fileList.removeAllViews();
         StringBuilder st = new StringBuilder();
         st.append("Найдено файлов: ").append(files.size());
         if (!errors.isEmpty()) st.append("\nОшибки:\n").append(errors);
+        st.append("\n\n--- Сырой запрос/ответ сервера (для разбора) ---\n").append(diag);
         status.setText(st.toString());
         if (files.isEmpty()) return;
 
