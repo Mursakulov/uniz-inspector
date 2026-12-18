@@ -41,11 +41,19 @@ import video.evs.camera.IEvsCameraV2;
  * Java, nothing native, so it's exactly reproducible.
  */
 public class EvsProbeActivity extends Activity {
-    private static final String ACTION = "video.evs.camera.DvrCameraService";
+    private static final String ACTION_DVR = "video.evs.camera.DvrCameraService";
+    // Found by reading the factory source properly this time: the 4-camera "круговой обзор" /
+    // CloudEye view the user actually plays back is driven by a COMPLETELY SEPARATE class,
+    // video.evs.camera.HDCamera (BuiltinHDCameraManager's own mCamera field), bound to its own
+    // service action — not DvrCameraService at all. Same AIDL interface (IEvsCameraV2), different
+    // live component behind it, so everything we queried against DvrCameraService (build 29-31)
+    // says nothing about where the HD/circular footage's real storage is.
+    private static final String ACTION_HD = "video.evs.camera.HDCameraService";
 
     private TextView log;
     private volatile IBinder boundBinder;
     private boolean bound;
+    private String currentAction = ACTION_DVR;
 
     private final ServiceConnection conn = new ServiceConnection() {
         @Override
@@ -79,24 +87,29 @@ public class EvsProbeActivity extends Activity {
                 finish();
             }
         }));
-        r1.addView(Ui.button(this, "Привязаться к DvrCameraService", new View.OnClickListener() {
+        r1.addView(Ui.button(this, "Привязаться к DvrCameraService (обычная)", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                probe();
+                probe(ACTION_DVR);
+            }
+        }));
+        r1.addView(Ui.button(this, "Привязаться к HDCameraService (круговой/HD)", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                probe(ACTION_HD);
             }
         }));
         col.addView(r1);
 
         TextView intro = new TextView(this);
         intro.setTextSize(14);
-        intro.setText("Пробует привязаться напрямую к системному сервису video.evs.camera.DvrCameraService "
-                + "(через него заводское приложение реально читает файлы регистратора на этой машине) и "
-                + "вызвать его методы: getStorageRoot(), getSdcardState(), isRecording() и т.д. Если Android "
-                + "откажет с SecurityException — значит сервис защищён системной подписью и достать файлы "
-                + "так нельзя. Если подключится и ответит — получим настоящий путь к файлам на диске.");
+        intro.setText("Пробует привязаться напрямую к системному сервису регистратора и вызвать его методы: "
+                + "getStorageRoot(), getSdcardState(), isRecording() и т.д. DvrCameraService — обычная/экстренная/"
+                + "ДАС/фото запись (подтверждено: там пусто). HDCameraService — отдельный сервис именно для "
+                + "кругового/HD-режима (\"環視\"), который ты реально смотрел — его мы раньше не проверяли.");
         col.addView(intro);
 
-        log = Ui.mono(this, "Нажми «Привязаться к DvrCameraService».");
+        log = Ui.mono(this, "Выбери, к какому сервису привязаться.");
         log.setTextIsSelectable(true);
         col.addView(log);
         setContentView(scroll);
@@ -122,16 +135,18 @@ public class EvsProbeActivity extends Activity {
         log.append(s);
     }
 
-    private void probe() {
+    private void probe(String action) {
+        currentAction = action;
         log.setText("");
         unbindIfNeeded();
 
-        Intent implicit = new Intent(ACTION);
+        Intent implicit = new Intent(action);
         List<ResolveInfo> matches = getPackageManager().queryIntentServices(implicit, 0);
         StringBuilder sb = new StringBuilder();
+        sb.append("action = ").append(action).append("\n");
         if (matches == null || matches.isEmpty()) {
-            sb.append("queryIntentServices: ничего не нашло для action=").append(ACTION)
-                    .append(" — сервис в системе не зарегистрирован (или не отвечает на implicit Intent).\n");
+            sb.append("queryIntentServices: ничего не нашло для этого action "
+                    + "— сервис в системе не зарегистрирован (или не отвечает на implicit Intent).\n");
             log.setText(sb.toString());
             return;
         }
@@ -143,7 +158,7 @@ public class EvsProbeActivity extends Activity {
 
         ResolveInfo ri = matches.get(0);
         ComponentName component = new ComponentName(ri.serviceInfo.packageName, ri.serviceInfo.name);
-        Intent explicit = new Intent(ACTION);
+        Intent explicit = new Intent(action);
         explicit.setComponent(component);
 
         append("\nbindService к " + component + " ...\n");
@@ -218,9 +233,10 @@ public class EvsProbeActivity extends Activity {
             });
         }
 
-        final String[] typeNames = {"NOR", "EVT", "PHO", "ADS"};
-        for (int t = 0; t < typeNames.length; t++) {
-            final int type = t;
+        final int[] types = {0, 1, 2, 3, 6};
+        final String[] typeNames = {"NOR", "EVT", "PHO", "ADS", "HDC(круговой/HD)"};
+        for (int t = 0; t < types.length; t++) {
+            final int type = types[t];
             final String name = typeNames[t];
             call("isTypeRecording(" + type + ") [" + name + "]", new Call<Boolean>() {
                 @Override
