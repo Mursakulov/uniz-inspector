@@ -341,6 +341,16 @@ public class DvrActivity extends Activity {
     // the exact candidate paths with no dependency on listing their parent first.
 
     private static final String[] KNOWN_DVR_PATHS = {
+            // The DVR/"regular" categories (NOR/EVT/PHO/ADS) queried via the network protocol are
+            // confirmed genuinely empty on this unit (three independent endpoints agree). But the
+            // footage the user actually plays back comes from a DIFFERENT screen in the same APK —
+            // "环视行车记录仪" (CloudEyeCameraMainActivity, the 4-camera surround/HD view), which
+            // uses a completely separate manager (BuiltinHDCameraManager) and a hardcoded fallback
+            // path read straight from its own decompiled source (InsideFileUtil.root):
+            "/data/navi/chinatsp/dvr/camera",
+            "/data/navi/chinatsp/dvr",
+            "/data/navi/chinatsp",
+            "/data/navi",
             "/mnt/media_rw/udisk_dvr",
             "/mnt/media_rw/udisk_apa",
             "/storage/udisk_dvr",
