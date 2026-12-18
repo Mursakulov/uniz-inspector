@@ -51,7 +51,15 @@ final class DvrClient {
     static final int DIR_DAS = 3;         // по срабатыванию ассистента водителя
     static final int DIR_CAM = 4;         // прочая запись с камер
 
-    static final int FILE_TYPE_ALL = 3;
+    // FileRequestBean.fileType — NOT a free choice per category. Confirmed by reading the factory
+    // app's own AlbumBrowerFragment.tabSwitch(): every video category (CYCLE/EMERGENCY/DAS/CAM)
+    // always sends fileType=FILE_TYPE_VIDEO, and only the Photo category (dirType=PHOTO) sends
+    // fileType=FILE_TYPE_PHOTO. FILE_TYPE_ALL is never sent by that screen at all — it exists in
+    // the bean but isn't a value the listing endpoint actually accepts. Sending it (as this file
+    // used to, for every category) got silently emptied for some dirTypes and an explicit
+    // statue=-1 failure for others (confirmed in-car, 2026-12-18) — not a reachability problem.
+    private static final int FILE_TYPE_VIDEO = 0;
+    private static final int FILE_TYPE_PHOTO = 2;
     static final int CHANNEL_ALL = 5;
 
     private DvrClient() {
@@ -115,7 +123,7 @@ final class DvrClient {
             req.put("index", 0);
             req.put("pageSize", pageSize);
             req.put("dirType", dirType);
-            req.put("fileType", FILE_TYPE_ALL);
+            req.put("fileType", dirType == DIR_PHOTO ? FILE_TYPE_PHOTO : FILE_TYPE_VIDEO);
             req.put("channel", CHANNEL_ALL);
 
             String body = postJson(GET_FILE_LIST_URL, req.toString());
