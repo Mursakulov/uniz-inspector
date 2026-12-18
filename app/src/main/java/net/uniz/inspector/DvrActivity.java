@@ -70,6 +70,12 @@ public class DvrActivity extends Activity {
                 load(DvrClient.allDirTypes());
             }
         }));
+        top.addView(Ui.button(this, "Искать NOR/EVT/PHO/ADS на диске", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                scanLocalFolders();
+            }
+        }));
         col.addView(top);
 
         TextView destLabel = new TextView(this);
@@ -177,6 +183,157 @@ public class DvrActivity extends Activity {
         for (int i = 0; i < destRow.getChildCount(); i++) {
             TextView t = (TextView) destRow.getChildAt(i);
             t.setBackgroundColor(t == selected ? Color.rgb(200, 230, 200) : Color.rgb(235, 235, 235));
+        }
+    }
+
+    // ---------------------------------------------------------------- local-storage scan
+    //
+    // The network module (192.168.3.101:7788) genuinely answered "statue=0, totalFileNum=0" for
+    // every video category — a truthful empty index, not an error — while the factory app's own
+    // native gallery showed real footage. Reading com.chinatsp.dvrcamera's decompiled code
+    // (BuiltinCameraManager.getFilePath / AlbumFileUtil) shows this firmware variant stores
+    // recordings as plain files under <sdcard root>/NOR (normal/loop), /EVT (emergency), /PHO
+    // (photo), /ADS (DAS) — read directly off storage, no network server involved at all. This
+    // scans every storage root we can find for those exact folder names instead of guessing which
+    // one the native getSdcardRoot() call resolves to on this unit.
+
+    private static final String[] DVR_FOLDER_NAMES = {"NOR", "EVT", "PHO", "ADS"};
+    private static final int SCAN_MAX_DEPTH = 5;
+    private static final int SCAN_MAX_DIRS = 8000; // safety cap so a huge internal storage can't hang the scan
+
+    private void scanLocalFolders() {
+        status.setText("Ищу папки NOR / EVT / PHO / ADS на всех дисках — это может занять немного времени...");
+        fileList.removeAllViews();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final String report = doScanLocalFolders();
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        status.setText(report);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private String doScanLocalFolders() {
+        List<File> roots = new ArrayList<>();
+        File internal = Environment.getExternalStorageDirectory();
+        if (internal != null) {
+            roots.add(internal);
+            roots.add(new File(internal, "dvr")); // native fallback path if getSdcardRoot() itself fails
+        }
+        if (Build.VERSION.SDK_INT >= 24) {
+            try {
+                StorageManager sm = (StorageManager) getSystemService(Context.STORAGE_SERVICE);
+                for (StorageVolume v : sm.getStorageVolumes()) {
+                    try {
+                        Object o = StorageVolume.class.getMethod("getPath").invoke(v);
+                        if (o != null) {
+                            File f = new File(o.toString());
+                            if (f.exists()) roots.add(f);
+                        }
+                    } catch (Throwable ignore) {
+                    }
+                }
+            } catch (Throwable ignore) {
+            }
+        }
+        // Common raw mount parents — list their immediate children as extra candidate roots too,
+        // in case the DVR's card is mounted somewhere StorageManager doesn't report to this app.
+        for (String parent : new String[]{"/mnt/media_rw", "/storage", "/mnt"}) {
+            File pf = new File(parent);
+            File[] kids = pf.listFiles();
+            if (kids != null) {
+                for (File k : kids) roots.add(k);
+            }
+        }
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("Проверенные корни:\n");
+        List<File> seenRoots = new ArrayList<>();
+        for (File r : roots) {
+            String canon;
+            try {
+                canon = r.getCanonicalPath();
+            } catch (Throwable t) {
+                canon = r.getAbsolutePath();
+            }
+            boolean dup = false;
+            for (File s : seenRoots) {
+                if (s.getAbsolutePath().equals(canon)) {
+                    dup = true;
+                    break;
+                }
+            }
+            if (dup) continue;
+            File rc = new File(canon);
+            seenRoots.add(rc);
+            sb.append("  ").append(canon).append(r.exists() ? "" : "  (нет доступа/не существует)").append("\n");
+        }
+        sb.append("\nНайдено:\n");
+
+        int[] dirsVisited = {0};
+        List<File> found = new ArrayList<>();
+        for (File root : seenRoots) {
+            scanDir(root, 0, dirsVisited, found);
+            if (dirsVisited[0] >= SCAN_MAX_DIRS) break;
+        }
+
+        if (found.isEmpty()) {
+            sb.append("  ничего не нашлось (проверено папок: ").append(dirsVisited[0]).append(")\n");
+        } else {
+            for (File f : found) {
+                File[] inside = f.listFiles();
+                int count = inside == null ? -1 : inside.length;
+                sb.append("  ").append(f.getAbsolutePath())
+                        .append("  —  файлов внутри: ").append(count == -1 ? "нет доступа" : String.valueOf(count))
+                        .append("\n");
+                if (inside != null && inside.length > 0) {
+                    java.util.Arrays.sort(inside, new java.util.Comparator<File>() {
+                        @Override
+                        public int compare(File a, File b) {
+                            return Long.compare(b.lastModified(), a.lastModified());
+                        }
+                    });
+                    for (int i = 0; i < Math.min(3, inside.length); i++) {
+                        File it = inside[i];
+                        sb.append("      ").append(it.getName()).append("  (")
+                                .append(DateFormat.format("yyyy-MM-dd HH:mm:ss", new Date(it.lastModified())))
+                                .append(", ").append(it.length()).append(" Б)\n");
+                    }
+                }
+            }
+        }
+        return sb.toString();
+    }
+
+    /** Depth-limited search for directories named NOR/EVT/PHO/ADS (case-insensitive). */
+    private void scanDir(File dir, int depth, int[] dirsVisited, List<File> found) {
+        if (dir == null || depth > SCAN_MAX_DEPTH || dirsVisited[0] >= SCAN_MAX_DIRS) return;
+        dirsVisited[0]++;
+        File[] kids;
+        try {
+            kids = dir.listFiles();
+        } catch (Throwable t) {
+            return;
+        }
+        if (kids == null) return;
+        for (File k : kids) {
+            if (dirsVisited[0] >= SCAN_MAX_DIRS) return;
+            if (!k.isDirectory()) continue;
+            String name = k.getName();
+            for (String want : DVR_FOLDER_NAMES) {
+                if (want.equalsIgnoreCase(name)) {
+                    found.add(k);
+                    break;
+                }
+            }
+            // Android/, .../data and .../obb on shared storage are huge and permission-walled — skip them.
+            if (name.equals("Android")) continue;
+            scanDir(k, depth + 1, dirsVisited, found);
         }
     }
 
