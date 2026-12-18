@@ -166,6 +166,22 @@ public class EvsProbeActivity extends Activity {
             append("IEvsCameraV2.Stub.asInterface вернул null\n");
             return;
         }
+
+        // Factory code (EvsCameraBase.onServiceConnected) registers a callback right after
+        // connecting, before calling anything else. Mirror that exactly in case the service
+        // only finishes initializing (mounts/scans the card) once a callback is attached.
+        try {
+            api.addEvsCameraCallback(new video.evs.camera.IEvsCameraCallback.Stub() {
+                @Override
+                public void onEvent(int code, String event) {
+                    append("[событие от сервиса] code=" + code + " event=" + event + "\n");
+                }
+            });
+            append("addEvsCameraCallback() — ок\n");
+        } catch (Throwable t) {
+            append("addEvsCameraCallback() — ошибка: " + t + "\n");
+        }
+
         call("getStorageRoot()", new Call<String>() {
             @Override
             public String run() throws RemoteException {
@@ -178,22 +194,34 @@ public class EvsProbeActivity extends Activity {
                 return api.getSdcardState();
             }
         });
+
+        // IMPORTANT: getSdcardSize/getSdcardUsedAmount use a DIFFERENT enum (EvsConstant.SdcardLocation)
+        // than isTypeRecording/getVideoDuration (EvsConstant's plain EVS_TYPE_* constants). Confirmed by
+        // reading the factory's own EvsConstant.java:
+        //   SdcardLocation: 0=SDCARD(overall card), 1=PHO, 2=EVT, 3=DAS, 4=CAM, 5=NOR  (6=temp, invalid)
+        //   EVS_TYPE_*:     0=NOR, 1=EVT, 2=PHO, 3=ADS, 4=SETY_CRS, 5=SETY_LOCK, 6=HDC, 7=SETY_15_15S
+        final String[] locationNames = {"SDCARD(общая)", "PHO", "EVT", "DAS", "CAM", "NOR"};
+        for (int l = 0; l < locationNames.length; l++) {
+            final int loc = l;
+            final String name = locationNames[l];
+            call("getSdcardSize(" + loc + ") [" + name + "]", new Call<Long>() {
+                @Override
+                public Long run() throws RemoteException {
+                    return api.getSdcardSize(loc);
+                }
+            });
+            call("getSdcardUsedAmount(" + loc + ") [" + name + "]", new Call<Long>() {
+                @Override
+                public Long run() throws RemoteException {
+                    return api.getSdcardUsedAmount(loc);
+                }
+            });
+        }
+
         final String[] typeNames = {"NOR", "EVT", "PHO", "ADS"};
         for (int t = 0; t < typeNames.length; t++) {
             final int type = t;
             final String name = typeNames[t];
-            call("getSdcardSize(" + type + ") [" + name + "]", new Call<Long>() {
-                @Override
-                public Long run() throws RemoteException {
-                    return api.getSdcardSize(type);
-                }
-            });
-            call("getSdcardUsedAmount(" + type + ") [" + name + "]", new Call<Long>() {
-                @Override
-                public Long run() throws RemoteException {
-                    return api.getSdcardUsedAmount(type);
-                }
-            });
             call("isTypeRecording(" + type + ") [" + name + "]", new Call<Boolean>() {
                 @Override
                 public Boolean run() throws RemoteException {
