@@ -1,0 +1,233 @@
+package net.uniz.inspector;
+
+import android.app.Activity;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.ServiceConnection;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.os.Bundle;
+import android.os.IBinder;
+import android.os.RemoteException;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.util.List;
+
+import video.evs.camera.IEvsCameraV2;
+
+/**
+ * Screen 12: probes the system "EVS" (Extended View System) DVR camera service directly over
+ * Binder/AIDL, bypassing both the HTTP module (192.168.3.101:7788, which answers truthfully empty
+ * for this unit) and the ordinary filesystem (which a non-system app can't see the DVR's actual
+ * storage through at all on this firmware — a full scan of every reachable storage root found
+ * nothing, because com.chinatsp.dvrcamera reads its "builtin" files through this privileged
+ * service, not through java.io.File).
+ * <p>
+ * The service is called video.evs.camera.DvrCameraService and the factory app binds to it with a
+ * plain implicit Intent (see EvsCameraBase.bindAIDLService/getExplicitIntent, read from the
+ * decompiled factory APK) — no permission check visible anywhere in the CLIENT code. Whether
+ * Android actually lets a third-party app bind to it depends entirely on whether the service's own
+ * manifest entry (which we don't have — it isn't in any of the APKs sent to Claude) declares an
+ * android:permission requiring a platform signature. That is not knowable by reading code we don't
+ * have; it is knowable by just trying it here and seeing whether bindService() throws
+ * SecurityException, returns false, or actually connects.
+ * <p>
+ * IEvsCameraV2/IEvsCameraCallback in this project are copied byte-for-byte from the decompiled
+ * factory APK (package video.evs.camera, matching DESCRIPTOR strings) — this is plain AIDL-stub
+ * Java, nothing native, so it's exactly reproducible.
+ */
+public class EvsProbeActivity extends Activity {
+    private static final String ACTION = "video.evs.camera.DvrCameraService";
+
+    private TextView log;
+    private volatile IBinder boundBinder;
+    private boolean bound;
+
+    private final ServiceConnection conn = new ServiceConnection() {
+        @Override
+        public void onServiceConnected(ComponentName name, IBinder binder) {
+            boundBinder = binder;
+            append("\nonServiceConnected: " + name + "\n");
+            queryEverything(binder);
+        }
+
+        @Override
+        public void onServiceDisconnected(ComponentName name) {
+            append("\nonServiceDisconnected: " + name + "\n");
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        int pad = Ui.dp(this, 12);
+        col.setPadding(pad, Ui.TOP_PAD_PX, pad, pad);
+        scroll.addView(col);
+
+        Flow r1 = new Flow(this);
+        r1.addView(Ui.button(this, "Назад", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                unbindIfNeeded();
+                finish();
+            }
+        }));
+        r1.addView(Ui.button(this, "Привязаться к DvrCameraService", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                probe();
+            }
+        }));
+        col.addView(r1);
+
+        TextView intro = new TextView(this);
+        intro.setTextSize(14);
+        intro.setText("Пробует привязаться напрямую к системному сервису video.evs.camera.DvrCameraService "
+                + "(через него заводское приложение реально читает файлы регистратора на этой машине) и "
+                + "вызвать его методы: getStorageRoot(), getSdcardState(), isRecording() и т.д. Если Android "
+                + "откажет с SecurityException — значит сервис защищён системной подписью и достать файлы "
+                + "так нельзя. Если подключится и ответит — получим настоящий путь к файлам на диске.");
+        col.addView(intro);
+
+        log = Ui.mono(this, "Нажми «Привязаться к DvrCameraService».");
+        log.setTextIsSelectable(true);
+        col.addView(log);
+        setContentView(scroll);
+    }
+
+    @Override
+    protected void onDestroy() {
+        unbindIfNeeded();
+        super.onDestroy();
+    }
+
+    private void unbindIfNeeded() {
+        if (bound) {
+            try {
+                unbindService(conn);
+            } catch (Throwable ignore) {
+            }
+            bound = false;
+        }
+    }
+
+    private void append(String s) {
+        log.append(s);
+    }
+
+    private void probe() {
+        log.setText("");
+        unbindIfNeeded();
+
+        Intent implicit = new Intent(ACTION);
+        List<ResolveInfo> matches = getPackageManager().queryIntentServices(implicit, 0);
+        StringBuilder sb = new StringBuilder();
+        if (matches == null || matches.isEmpty()) {
+            sb.append("queryIntentServices: ничего не нашло для action=").append(ACTION)
+                    .append(" — сервис в системе не зарегистрирован (или не отвечает на implicit Intent).\n");
+            log.setText(sb.toString());
+            return;
+        }
+        sb.append("queryIntentServices нашло ").append(matches.size()).append(" компонент(ов):\n");
+        for (ResolveInfo ri : matches) {
+            sb.append("  ").append(ri.serviceInfo.packageName).append(" / ").append(ri.serviceInfo.name).append("\n");
+        }
+        log.setText(sb.toString());
+
+        ResolveInfo ri = matches.get(0);
+        ComponentName component = new ComponentName(ri.serviceInfo.packageName, ri.serviceInfo.name);
+        Intent explicit = new Intent(ACTION);
+        explicit.setComponent(component);
+
+        append("\nbindService к " + component + " ...\n");
+        try {
+            boolean ok = bindService(explicit, conn, Context.BIND_AUTO_CREATE);
+            bound = ok;
+            append(ok ? "bindService вернул true — ждём onServiceConnected...\n"
+                    : "bindService вернул false — сервис не нашёлся или не разрешает привязку.\n");
+        } catch (SecurityException se) {
+            append("ОТКАЗАНО: SecurityException при bindService — сервис защищён разрешением, "
+                    + "которого у стороннего приложения нет: " + se.getMessage() + "\n");
+        } catch (Throwable t) {
+            append("Другая ошибка при bindService: " + t + "\n");
+        }
+    }
+
+    private void queryEverything(IBinder binder) {
+        IEvsCameraV2 api = IEvsCameraV2.Stub.asInterface(binder);
+        if (api == null) {
+            append("IEvsCameraV2.Stub.asInterface вернул null\n");
+            return;
+        }
+        call("getStorageRoot()", new Call<String>() {
+            @Override
+            public String run() throws RemoteException {
+                return api.getStorageRoot();
+            }
+        });
+        call("getSdcardState()", new Call<Integer>() {
+            @Override
+            public Integer run() throws RemoteException {
+                return api.getSdcardState();
+            }
+        });
+        call("getSdcardSize(0) [NOR]", new Call<Long>() {
+            @Override
+            public Long run() throws RemoteException {
+                return api.getSdcardSize(0);
+            }
+        });
+        call("getSdcardUsedAmount(0) [NOR]", new Call<Long>() {
+            @Override
+            public Long run() throws RemoteException {
+                return api.getSdcardUsedAmount(0);
+            }
+        });
+        call("getCameraState()", new Call<Integer>() {
+            @Override
+            public Integer run() throws RemoteException {
+                return api.getCameraState();
+            }
+        });
+        call("isRecording()", new Call<Boolean>() {
+            @Override
+            public Boolean run() throws RemoteException {
+                return api.isRecording();
+            }
+        });
+        call("isTypeRecording(0) [NOR]", new Call<Boolean>() {
+            @Override
+            public Boolean run() throws RemoteException {
+                return api.isTypeRecording(0);
+            }
+        });
+        call("isTypeRecording(1) [EVT]", new Call<Boolean>() {
+            @Override
+            public Boolean run() throws RemoteException {
+                return api.isTypeRecording(1);
+            }
+        });
+    }
+
+    private interface Call<T> {
+        T run() throws RemoteException;
+    }
+
+    private <T> void call(String label, Call<T> c) {
+        try {
+            T result = c.run();
+            append(label + " = " + result + "\n");
+        } catch (SecurityException se) {
+            append(label + " — ОТКАЗАНО (SecurityException): " + se.getMessage() + "\n");
+        } catch (Throwable t) {
+            append(label + " — ошибка: " + t + "\n");
+        }
+    }
+}

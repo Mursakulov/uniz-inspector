@@ -49,6 +49,7 @@ public class MainActivity extends Activity {
         col.addView(row("9. Выгрузить APK пакетов", ExportApkActivity.class));
         col.addView(row("10. Ролики регистратора: список и скачивание (цель A)", DvrActivity.class));
         col.addView(row("11. Проверка экрана Usage Access (для foreground-детекции)", UsageAccessTestActivity.class));
+        col.addView(row("12. Прямая привязка к DvrCameraService (EVS, цель A)", EvsProbeActivity.class));
 
         setContentView(scroll);
         Actions.askStorage(this, 5);
