@@ -6,6 +6,8 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.storage.StorageManager;
+import android.os.storage.StorageVolume;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -377,6 +379,47 @@ public class MainActivity extends Activity {
         row.addView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
     }
 
+    /**
+     * READ_EXTERNAL_STORAGE реально выдан (а не просто запрошен) + что Android вообще видит
+     * как подключённые диски (StorageManager.getStorageVolumes) — на случай, если наш
+     * диск с регистратором/камерой зарегистрирован не как обычный публичный том, и для него
+     * нет ни /mnt/media_rw/..., ни /storage/... в привычном смысле.
+     */
+    private String diagStorageAccess() {
+        StringBuilder sb = new StringBuilder();
+        boolean granted = Build.VERSION.SDK_INT < 23
+                || checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+        sb.append("READ_EXTERNAL_STORAGE выдан: ").append(granted).append("\n");
+        try {
+            StorageManager sm = (StorageManager) getSystemService(STORAGE_SERVICE);
+            List<StorageVolume> vols = sm.getStorageVolumes();
+            sb.append("StorageManager видит томов: ").append(vols.size()).append("\n");
+            for (StorageVolume v : vols) {
+                String path = "?";
+                try {
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        File dir = v.getDirectory();
+                        path = dir != null ? dir.getAbsolutePath() : "(getDirectory()=null)";
+                    } else {
+                        // На API<30 getPath() скрыт (@hide), достаём рефлексией.
+                        java.lang.reflect.Method m = StorageVolume.class.getMethod("getPath");
+                        Object p = m.invoke(v);
+                        path = String.valueOf(p);
+                    }
+                } catch (Throwable t) {
+                    path = "(не удалось получить путь: " + t + ")";
+                }
+                sb.append("  том: \"").append(v.getDescription(this)).append("\""
+                        + " state=").append(v.getState())
+                        .append(" removable=").append(v.isRemovable())
+                        .append(" path=").append(path).append("\n");
+            }
+        } catch (Throwable t) {
+            sb.append("StorageManager ошибка: ").append(t).append("\n");
+        }
+        return sb.toString();
+    }
+
     private void evsBind(final String action, final String[] subdirs) {
         evsList.removeAllViews();
         evsStatus.setText("Биндюсь к " + action + "...");
@@ -395,7 +438,8 @@ public class MainActivity extends Activity {
                                     + "(локального пути у него нет — видимо, этот сервис отдаёт только сетевой модуль)");
                             return;
                         }
-                        evsStatus.setText(action + " → root = " + root + "\nЛистаю " + Arrays.toString(subdirs) + "...");
+                        evsStatus.setText(action + " → root = " + root + "\n" + diagStorageAccess()
+                                + "\nЛистаю " + Arrays.toString(subdirs) + "...");
                         listEvsFiles(root, subdirs);
                     }
                 });
