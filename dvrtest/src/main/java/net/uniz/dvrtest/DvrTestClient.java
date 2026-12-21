@@ -266,11 +266,18 @@ final class DvrTestClient {
 
     private static final Pattern HREF = Pattern.compile("href=\"([^\"]+)\"", Pattern.CASE_INSENSITIVE);
 
-    /** GET на произвольный путь модуля (не через /file/root) — для проверки автоиндекса каталога. */
+    /**
+     * 2026-12-21: голый GET на путь каталога (без /file/root) отдавал 500 Internal Server Error —
+     * сервер (HIK-DVR/1.0) вообще не мапит произвольные FS-пути напрямую в webroot.
+     * Пробуем тот же самый подтверждённо рабочий эндпоинт /file/root?filepath=..., но передаём
+     * туда путь папки вместо пути файла — вдруг именно этот обработчик понимает папки и отдаёт
+     * листинг, а не просто качает файл.
+     */
     static BrowseResult browse(String dirPath) {
         BrowseResult r = new BrowseResult();
         try {
-            String path = dirPath.endsWith("/") ? dirPath : dirPath + "/";
+            String fsPath = dirPath.endsWith("/") ? dirPath : dirPath + "/";
+            String path = downloadPathFor(fsPath);
             r.rawResponse = rawGetText(HOST, FILE_PORT, path, 2 * 1024 * 1024);
             Matcher m = HREF.matcher(r.rawResponse);
             while (m.find()) {
