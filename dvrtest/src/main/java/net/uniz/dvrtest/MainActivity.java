@@ -15,6 +15,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.io.File;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -38,13 +40,17 @@ public class MainActivity extends Activity {
     private TextView browseRaw;
     private TextView status;
     private String currentDir = "/tmp/mmc01/";
+    private TextView evsStatus;
+    private LinearLayout evsList;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         if (Build.VERSION.SDK_INT >= 23
-                && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQ_WRITE);
+                && (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+                || checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED)) {
+            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                    Manifest.permission.READ_EXTERNAL_STORAGE}, REQ_WRITE);
         }
 
         LinearLayout col = new LinearLayout(this);
@@ -156,6 +162,30 @@ public class MainActivity extends Activity {
         browseRaw.setTextSize(11);
         browseRaw.setPadding(0, dp(6), 0, 0);
         col.addView(browseRaw);
+
+        TextView evsLabel = new TextView(this);
+        evsLabel.setText("4) Без HTTP и без root: системный сервис → путь к файлам → обычное чтение:");
+        evsLabel.setTextSize(13);
+        evsLabel.setPadding(0, dp(16), 0, dp(4));
+        col.addView(evsLabel);
+
+        LinearLayout evsRow = new LinearLayout(this);
+        evsRow.setOrientation(LinearLayout.HORIZONTAL);
+        addEvsButton(evsRow, "Регистратор\n(NOR/EVT/PHO/ADS)", EvsBridge.ACTION_DVR,
+                new String[]{"NOR", "EVT", "PHO", "ADS"});
+        addEvsButton(evsRow, "360°\n(CAM)", EvsBridge.ACTION_HD_360, new String[]{"CAM"});
+        addEvsButton(evsRow, "Задняя\n(EVT)", EvsBridge.ACTION_HD_BACK, new String[]{"EVT"});
+        col.addView(evsRow);
+
+        evsStatus = new TextView(this);
+        evsStatus.setTextIsSelectable(true);
+        evsStatus.setTextSize(11);
+        evsStatus.setPadding(0, dp(6), 0, 0);
+        col.addView(evsStatus);
+
+        evsList = new LinearLayout(this);
+        evsList.setOrientation(LinearLayout.VERTICAL);
+        col.addView(evsList);
 
         status = new TextView(this);
         status.setTextIsSelectable(true);
@@ -310,6 +340,163 @@ public class MainActivity extends Activity {
                                                 + written + " из " + total + " Б)");
                                     } else {
                                         prog.setText("Скачивание: " + written + " Б");
+                                    }
+                                }
+                            });
+                        }
+                    });
+                    final long size = dest.length();
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            prog.setText("Готово: " + dest.getAbsolutePath() + " (" + size + " Б)");
+                        }
+                    });
+                } catch (final Throwable t) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            prog.setText("Ошибка: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+                        }
+                    });
+                }
+            }
+        }).start();
+    }
+
+    private void addEvsButton(LinearLayout row, String label, final String action, final String[] subdirs) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                evsBind(action, subdirs);
+            }
+        });
+        row.addView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+    }
+
+    private void evsBind(final String action, final String[] subdirs) {
+        evsList.removeAllViews();
+        evsStatus.setText("Биндюсь к " + action + "...");
+        EvsBridge.bindAndGetRoot(this, action, new EvsBridge.RootCallback() {
+            @Override
+            public void onResult(final String root, final String error) {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (root == null) {
+                            evsStatus.setText(action + " → ошибка: " + error);
+                            return;
+                        }
+                        evsStatus.setText(action + " → root = " + root + "\nЛистаю " + Arrays.toString(subdirs) + "...");
+                        listEvsFiles(root, subdirs);
+                    }
+                });
+            }
+        });
+    }
+
+    private void listEvsFiles(final String root, final String[] subdirs) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final StringBuilder summary = new StringBuilder();
+                final List<File> all = new java.util.ArrayList<>();
+                for (String sub : subdirs) {
+                    File dir = new File(root + "/" + sub);
+                    File[] files = dir.listFiles();
+                    summary.append(sub).append(": ").append(dir.getAbsolutePath())
+                            .append(" — ").append(files == null ? "нет доступа/не существует" : files.length + " файлов")
+                            .append("\n");
+                    if (files != null) {
+                        for (File f : files) if (f.isFile()) all.add(f);
+                    }
+                }
+                Collections_sortByTime(all);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        evsStatus.setText(evsStatus.getText() + "\n" + summary);
+                        showEvsFiles(all);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private static void Collections_sortByTime(List<File> files) {
+        java.util.Collections.sort(files, new Comparator<File>() {
+            @Override
+            public int compare(File a, File b) {
+                return Long.compare(b.lastModified(), a.lastModified());
+            }
+        });
+    }
+
+    private void showEvsFiles(List<File> files) {
+        evsList.removeAllViews();
+        if (files.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText("Файлов не нашлось (или путь недоступен — см. сообщение выше).");
+            evsList.addView(empty);
+            return;
+        }
+        for (final File f : files) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setPadding(0, dp(4), 0, dp(4));
+
+            TextView name = new TextView(this);
+            name.setText(f.getName() + "  (" + f.length() + " Б)");
+            name.setTextSize(12);
+            row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            final TextView prog = new TextView(this);
+            Button saveBtn = new Button(this);
+            saveBtn.setText("Сохранить");
+            saveBtn.setAllCaps(false);
+            saveBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    evsCopyFile(f, prog);
+                }
+            });
+            row.addView(saveBtn);
+            evsList.addView(row);
+            evsList.addView(prog);
+        }
+    }
+
+    private void evsCopyFile(final File src, final TextView prog) {
+        File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "UniZDvrTest");
+        if (!dir.exists() && !dir.mkdirs()) {
+            prog.setText("Не удалось создать папку " + dir);
+            return;
+        }
+        final File dest = new File(dir, src.getName());
+        prog.setText("Копирование: 0%");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    EvsBridge.copyFile(src, dest, new DvrTestClient.Progress() {
+                        private long lastUpdate;
+
+                        @Override
+                        public void onProgress(final long written, final long total) {
+                            long now = System.currentTimeMillis();
+                            if (now - lastUpdate < 300) return;
+                            lastUpdate = now;
+                            runOnUiThread(new Runnable() {
+                                @Override
+                                public void run() {
+                                    if (total > 0) {
+                                        prog.setText("Копирование: " + (written * 100 / total) + "%  ("
+                                                + written + " из " + total + " Б)");
+                                    } else {
+                                        prog.setText("Копирование: " + written + " Б");
                                     }
                                 }
                             });
