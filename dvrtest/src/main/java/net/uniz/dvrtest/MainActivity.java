@@ -403,36 +403,54 @@ public class MainActivity extends Activity {
         });
     }
 
+    /**
+     * /mnt/media_rw/X — сырая точка монтирования vold, обычно читается только системными
+     * процессами (media_rw группа). Android обычно подсовывает тот же диск приложениям через
+     * FUSE-прослойку /storage/X с проверкой обычного READ_EXTERNAL_STORAGE. Пробуем оба пути.
+     */
+    private static List<String> evsRootCandidates(String root) {
+        List<String> out = new java.util.ArrayList<>();
+        out.add(root);
+        String prefix = "/mnt/media_rw/";
+        if (root.startsWith(prefix)) {
+            out.add("/storage/" + root.substring(prefix.length()));
+        }
+        return out;
+    }
+
     private void listEvsFiles(final String root, final String[] subdirs) {
         new Thread(new Runnable() {
             @Override
             public void run() {
                 final StringBuilder summary = new StringBuilder();
                 final List<File> all = new java.util.ArrayList<>();
-                for (String sub : subdirs) {
-                    boolean isRootItself = sub.isEmpty();
-                    File dir = isRootItself ? new File(root) : new File(root + "/" + sub);
-                    File[] files = dir.listFiles();
-                    String label = isRootItself ? "(сам корень)" : sub;
-                    if (files == null) {
-                        summary.append(label).append(": ").append(dir.getAbsolutePath())
-                                .append(" — нет доступа/не существует\n");
-                        continue;
-                    }
-                    if (isRootItself) {
-                        // Показываем реальные имена того, что лежит в корне — не гадаем по
-                        // жёстко зашитым NOR/EVT/PHO/ADS/CAM из декомпиля, вдруг тут иначе.
-                        StringBuilder names = new StringBuilder();
-                        for (File f : files) {
-                            names.append(f.isDirectory() ? "[папка] " : "[файл] ").append(f.getName()).append("; ");
+                for (String candidateRoot : evsRootCandidates(root)) {
+                    summary.append("— пробую корень: ").append(candidateRoot).append("\n");
+                    for (String sub : subdirs) {
+                        boolean isRootItself = sub.isEmpty();
+                        File dir = isRootItself ? new File(candidateRoot) : new File(candidateRoot + "/" + sub);
+                        File[] files = dir.listFiles();
+                        String label = isRootItself ? "(сам корень)" : sub;
+                        if (files == null) {
+                            summary.append("  ").append(label).append(": ").append(dir.getAbsolutePath())
+                                    .append(" — нет доступа/не существует\n");
+                            continue;
                         }
-                        summary.append(label).append(": ").append(dir.getAbsolutePath())
-                                .append(" — ").append(files.length).append(" элементов: ").append(names).append("\n");
-                    } else {
-                        summary.append(label).append(": ").append(dir.getAbsolutePath())
-                                .append(" — ").append(files.length).append(" файлов\n");
+                        if (isRootItself) {
+                            // Показываем реальные имена того, что лежит в корне — не гадаем по
+                            // жёстко зашитым NOR/EVT/PHO/ADS/CAM из декомпиля, вдруг тут иначе.
+                            StringBuilder names = new StringBuilder();
+                            for (File f : files) {
+                                names.append(f.isDirectory() ? "[папка] " : "[файл] ").append(f.getName()).append("; ");
+                            }
+                            summary.append("  ").append(label).append(": ").append(dir.getAbsolutePath())
+                                    .append(" — ").append(files.length).append(" элементов: ").append(names).append("\n");
+                        } else {
+                            summary.append("  ").append(label).append(": ").append(dir.getAbsolutePath())
+                                    .append(" — ").append(files.length).append(" файлов\n");
+                        }
+                        for (File f : files) if (f.isFile()) all.add(f);
                     }
-                    for (File f : files) if (f.isFile()) all.add(f);
                 }
                 Collections_sortByTime(all);
                 runOnUiThread(new Runnable() {
