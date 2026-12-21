@@ -11,6 +11,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
@@ -255,38 +257,102 @@ final class DvrClient {
         return r;
     }
 
+    /**
+     * 2026-12-21, подтверждено в машине: {@link HttpURLConnection} на этот запрос получает
+     * HTTP 200 с валидным JSON (statue=0), но "data":[] — пусто, даже для категорий, где
+     * файлы реально есть (подтверждено отдельно: тот же файл в тот же день скачан вручную
+     * через adb-forward + nc-relay, т.е. модуль и сеть тут ни при чём). HttpURLConnection
+     * сам добавляет вещи вроде Expect: 100-continue / keep-alive, которые этот нищий
+     * встроенный HTTP-сервер модуля, похоже, не умеет — и отвечает "успешно, но пусто"
+     * вместо ошибки. Голый сокет с вручную собранным запросом — это ровно то, что уже
+     * проверено рабочим (nc/curl) сегодня. НЕ менять обратно на HttpURLConnection, пока
+     * это заново не подтверждено рабочим в машине.
+     */
     private static String postJson(String url, String json) throws IOException {
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        URL u = new URL(url);
+        String host = u.getHost();
+        int port = u.getPort() > 0 ? u.getPort() : 80;
+        byte[] body = json.getBytes(StandardCharsets.UTF_8);
+
+        Socket socket = new Socket();
         try {
-            c.setRequestMethod("POST");
-            c.setConnectTimeout(CONNECT_TIMEOUT_MS);
-            c.setReadTimeout(READ_TIMEOUT_MS);
-            c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-            c.setDoOutput(true);
-            byte[] b = json.getBytes(StandardCharsets.UTF_8);
-            c.setFixedLengthStreamingMode(b.length);
-            OutputStream os = c.getOutputStream();
-            try {
-                os.write(b);
-            } finally {
-                os.close();
-            }
-            int code = c.getResponseCode();
-            InputStream in = (code >= 200 && code < 300) ? c.getInputStream() : c.getErrorStream();
-            if (in == null) throw new IOException("HTTP " + code + ", пустой ответ");
-            return readAll(in);
+            socket.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
+            socket.setSoTimeout(READ_TIMEOUT_MS);
+
+            StringBuilder req = new StringBuilder();
+            req.append("POST ").append(u.getFile()).append(" HTTP/1.1\r\n");
+            req.append("Host: ").append(host).append(':').append(port).append("\r\n");
+            req.append("Content-Type: application/json; charset=utf-8\r\n");
+            req.append("Content-Length: ").append(body.length).append("\r\n");
+            req.append("Connection: close\r\n");
+            req.append("\r\n");
+
+            OutputStream os = socket.getOutputStream();
+            os.write(req.toString().getBytes(StandardCharsets.US_ASCII));
+            os.write(body);
+            os.flush();
+
+            byte[] raw = readAll(socket.getInputStream());
+            return splitHttpBody(raw);
         } finally {
-            c.disconnect();
+            try {
+                socket.close();
+            } catch (IOException ignored) {
+            }
         }
     }
 
-    private static String readAll(InputStream in) throws IOException {
+    /** Разрезает сырой HTTP-ответ на заголовки/тело по первому "\r\n\r\n" и разворачивает chunked, если он есть. */
+    private static String splitHttpBody(byte[] raw) throws IOException {
+        String text = new String(raw, StandardCharsets.ISO_8859_1); // 1 байт = 1 символ, безопасно для поиска по заголовкам
+        int sep = text.indexOf("\r\n\r\n");
+        if (sep < 0) throw new IOException("не похоже на HTTP-ответ (нет конца заголовков)");
+        String headers = text.substring(0, sep);
+        byte[] bodyBytes = new byte[raw.length - (sep + 4)];
+        System.arraycopy(raw, sep + 4, bodyBytes, 0, bodyBytes.length);
+
+        if (headers.toLowerCase(Locale.US).contains("transfer-encoding: chunked")) {
+            bodyBytes = dechunk(bodyBytes);
+        }
+        return new String(bodyBytes, StandardCharsets.UTF_8);
+    }
+
+    private static byte[] dechunk(byte[] data) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        int pos = 0;
+        while (pos < data.length) {
+            int lineEnd = indexOfCrLf(data, pos);
+            if (lineEnd < 0) break;
+            String sizeLine = new String(data, pos, lineEnd - pos, StandardCharsets.US_ASCII).trim();
+            int semi = sizeLine.indexOf(';');
+            if (semi >= 0) sizeLine = sizeLine.substring(0, semi);
+            int chunkSize;
+            try {
+                chunkSize = Integer.parseInt(sizeLine.trim(), 16);
+            } catch (NumberFormatException e) {
+                break;
+            }
+            pos = lineEnd + 2;
+            if (chunkSize == 0) break;
+            out.write(data, pos, Math.min(chunkSize, data.length - pos));
+            pos += chunkSize + 2; // пропустить сам чанк и завершающий CRLF
+        }
+        return out.toByteArray();
+    }
+
+    private static int indexOfCrLf(byte[] data, int from) {
+        for (int i = from; i < data.length - 1; i++) {
+            if (data[i] == '\r' && data[i + 1] == '\n') return i;
+        }
+        return -1;
+    }
+
+    private static byte[] readAll(InputStream in) throws IOException {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         byte[] buf = new byte[8192];
         int n;
         while ((n = in.read(buf)) != -1) bos.write(buf, 0, n);
-        in.close();
-        return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+        return bos.toByteArray();
     }
 
     interface Progress {
