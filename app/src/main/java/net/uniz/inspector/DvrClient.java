@@ -258,15 +258,14 @@ final class DvrClient {
     }
 
     /**
-     * 2026-12-21, подтверждено в машине: {@link HttpURLConnection} на этот запрос получает
-     * HTTP 200 с валидным JSON (statue=0), но "data":[] — пусто, даже для категорий, где
-     * файлы реально есть (подтверждено отдельно: тот же файл в тот же день скачан вручную
-     * через adb-forward + nc-relay, т.е. модуль и сеть тут ни при чём). HttpURLConnection
-     * сам добавляет вещи вроде Expect: 100-continue / keep-alive, которые этот нищий
-     * встроенный HTTP-сервер модуля, похоже, не умеет — и отвечает "успешно, но пусто"
-     * вместо ошибки. Голый сокет с вручную собранным запросом — это ровно то, что уже
-     * проверено рабочим (nc/curl) сегодня. НЕ менять обратно на HttpURLConnection, пока
-     * это заново не подтверждено рабочим в машине.
+     * 2026-12-21, подтверждено в машине, версия 1 (голый Socket, но ждал закрытия сокета
+     * сервером после "Connection: close"): получил SocketTimeoutException — сервер этот
+     * заголовок игнорирует и соединение не закрывает, так что ждать EOF нельзя. Версия 2
+     * (эта): читает заголовки до "\r\n\r\n" построчно, берёт Content-Length (или
+     * Transfer-Encoding: chunked) и забирает ровно столько байт тела, не дожидаясь, чтобы
+     * сервер сам закрыл соединение. Раньше, через {@link HttpURLConnection}, тот же запрос
+     * получал HTTP 200 с валидным JSON (statue=0), но "data":[] — пусто, хотя файлы
+     * реально есть (тот же файл в тот же день скачан вручную через adb-forward + nc-relay).
      */
     private static String postJson(String url, String json) throws IOException {
         URL u = new URL(url);
@@ -292,8 +291,7 @@ final class DvrClient {
             os.write(body);
             os.flush();
 
-            byte[] raw = readAll(socket.getInputStream());
-            return splitHttpBody(raw);
+            return readHttpResponseBody(socket.getInputStream());
         } finally {
             try {
                 socket.close();
@@ -302,57 +300,102 @@ final class DvrClient {
         }
     }
 
-    /** Разрезает сырой HTTP-ответ на заголовки/тело по первому "\r\n\r\n" и разворачивает chunked, если он есть. */
-    private static String splitHttpBody(byte[] raw) throws IOException {
-        String text = new String(raw, StandardCharsets.ISO_8859_1); // 1 байт = 1 символ, безопасно для поиска по заголовкам
-        int sep = text.indexOf("\r\n\r\n");
-        if (sep < 0) throw new IOException("не похоже на HTTP-ответ (нет конца заголовков)");
-        String headers = text.substring(0, sep);
-        byte[] bodyBytes = new byte[raw.length - (sep + 4)];
-        System.arraycopy(raw, sep + 4, bodyBytes, 0, bodyBytes.length);
-
-        if (headers.toLowerCase(Locale.US).contains("transfer-encoding: chunked")) {
-            bodyBytes = dechunk(bodyBytes);
+    /** Читает один HTTP-ответ: заголовки до "\r\n\r\n", затем тело строго по Content-Length/chunked. */
+    private static String readHttpResponseBody(InputStream in) throws IOException {
+        ByteArrayOutputStream headerBuf = new ByteArrayOutputStream();
+        int state = 0; // прогресс по последовательности \r \n \r \n
+        while (state < 4) {
+            int b = in.read();
+            if (b == -1) throw new IOException("сервер закрыл соединение, не дождавшись конца заголовков");
+            headerBuf.write(b);
+            if ((state == 0 || state == 2) && b == '\r') state++;
+            else if ((state == 1 || state == 3) && b == '\n') state++;
+            else state = (b == '\r') ? 1 : 0;
         }
-        return new String(bodyBytes, StandardCharsets.UTF_8);
+        String headerText = new String(headerBuf.toByteArray(), StandardCharsets.ISO_8859_1);
+
+        if (headerText.toLowerCase(Locale.US).contains("transfer-encoding: chunked")) {
+            return new String(readChunkedBody(in), StandardCharsets.UTF_8);
+        }
+
+        int contentLength = -1;
+        for (String line : headerText.split("\r\n")) {
+            int colon = line.indexOf(':');
+            if (colon > 0 && line.substring(0, colon).trim().equalsIgnoreCase("content-length")) {
+                try {
+                    contentLength = Integer.parseInt(line.substring(colon + 1).trim());
+                } catch (NumberFormatException ignored) {
+                }
+                break;
+            }
+        }
+
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        if (contentLength >= 0) {
+            int remaining = contentLength;
+            while (remaining > 0) {
+                int n = in.read(buf, 0, Math.min(buf.length, remaining));
+                if (n == -1) break; // сервер оборвал раньше заявленной длины — отдаём что есть
+                body.write(buf, 0, n);
+                remaining -= n;
+            }
+        } else {
+            // нет ни Content-Length, ни chunked — только тогда ждём, пока сервер сам закроет сокет
+            int n;
+            while ((n = in.read(buf)) != -1) body.write(buf, 0, n);
+        }
+        return new String(body.toByteArray(), StandardCharsets.UTF_8);
     }
 
-    private static byte[] dechunk(byte[] data) throws IOException {
+    private static byte[] readChunkedBody(InputStream in) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        int pos = 0;
-        while (pos < data.length) {
-            int lineEnd = indexOfCrLf(data, pos);
-            if (lineEnd < 0) break;
-            String sizeLine = new String(data, pos, lineEnd - pos, StandardCharsets.US_ASCII).trim();
+        while (true) {
+            String sizeLine = readLine(in);
+            if (sizeLine == null) break;
             int semi = sizeLine.indexOf(';');
             if (semi >= 0) sizeLine = sizeLine.substring(0, semi);
-            int chunkSize;
+            sizeLine = sizeLine.trim();
+            if (sizeLine.isEmpty()) continue;
+            int size;
             try {
-                chunkSize = Integer.parseInt(sizeLine.trim(), 16);
+                size = Integer.parseInt(sizeLine, 16);
             } catch (NumberFormatException e) {
                 break;
             }
-            pos = lineEnd + 2;
-            if (chunkSize == 0) break;
-            out.write(data, pos, Math.min(chunkSize, data.length - pos));
-            pos += chunkSize + 2; // пропустить сам чанк и завершающий CRLF
+            if (size == 0) {
+                readLine(in); // пустая строка после завершающего 0-чанка (трейлеры игнорируем)
+                break;
+            }
+            byte[] chunk = new byte[size];
+            int off = 0;
+            while (off < size) {
+                int n = in.read(chunk, off, size - off);
+                if (n == -1) throw new IOException("оборвался chunked-ответ на середине чанка");
+                off += n;
+            }
+            out.write(chunk);
+            readLine(in); // CRLF после данных чанка
         }
         return out.toByteArray();
     }
 
-    private static int indexOfCrLf(byte[] data, int from) {
-        for (int i = from; i < data.length - 1; i++) {
-            if (data[i] == '\r' && data[i + 1] == '\n') return i;
+    /** Строка до "\r\n", без него; null на немедленном EOF. */
+    private static String readLine(InputStream in) throws IOException {
+        ByteArrayOutputStream line = new ByteArrayOutputStream();
+        int prev = -1;
+        int b;
+        boolean any = false;
+        while ((b = in.read()) != -1) {
+            any = true;
+            if (prev == '\r' && b == '\n') {
+                byte[] bytes = line.toByteArray();
+                return new String(bytes, 0, bytes.length - 1, StandardCharsets.US_ASCII);
+            }
+            line.write(b);
+            prev = b;
         }
-        return -1;
-    }
-
-    private static byte[] readAll(InputStream in) throws IOException {
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        byte[] buf = new byte[8192];
-        int n;
-        while ((n = in.read(buf)) != -1) bos.write(buf, 0, n);
-        return bos.toByteArray();
+        return any ? new String(line.toByteArray(), StandardCharsets.US_ASCII) : null;
     }
 
     interface Progress {
