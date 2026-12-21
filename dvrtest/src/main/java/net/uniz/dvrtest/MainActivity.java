@@ -15,6 +15,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.io.File;
+import java.util.List;
 
 /**
  * UNI-Z DVR Test — маленькое отдельное приложение с нуля, 2026-12-21.
@@ -32,7 +33,11 @@ public class MainActivity extends Activity {
     private static final int REQ_WRITE = 1;
 
     private EditText pathField;
+    private EditText dirField;
+    private LinearLayout browseList;
+    private TextView browseRaw;
     private TextView status;
+    private String currentDir = "/tmp/mmc01/";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -99,6 +104,39 @@ public class MainActivity extends Activity {
         });
         col.addView(downloadBtn);
 
+        TextView browseLabel = new TextView(this);
+        browseLabel.setText("3) Проводник по папкам модуля (GET на сам путь, автоиндекс):");
+        browseLabel.setTextSize(13);
+        browseLabel.setPadding(0, dp(16), 0, dp(4));
+        col.addView(browseLabel);
+
+        LinearLayout dirRow = new LinearLayout(this);
+        dirRow.setOrientation(LinearLayout.HORIZONTAL);
+        dirField = new EditText(this);
+        dirField.setText(currentDir);
+        dirRow.addView(dirField, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button openBtn = new Button(this);
+        openBtn.setText("Открыть");
+        openBtn.setAllCaps(false);
+        openBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openDir(dirField.getText().toString().trim());
+            }
+        });
+        dirRow.addView(openBtn);
+        col.addView(dirRow);
+
+        browseList = new LinearLayout(this);
+        browseList.setOrientation(LinearLayout.VERTICAL);
+        col.addView(browseList);
+
+        browseRaw = new TextView(this);
+        browseRaw.setTextIsSelectable(true);
+        browseRaw.setTextSize(11);
+        browseRaw.setPadding(0, dp(6), 0, 0);
+        col.addView(browseRaw);
+
         status = new TextView(this);
         status.setTextIsSelectable(true);
         status.setTextSize(12);
@@ -133,6 +171,145 @@ public class MainActivity extends Activity {
                         }
                     }
                 });
+            }
+        }).start();
+    }
+
+    private void openDir(final String path) {
+        currentDir = path.endsWith("/") ? path : path + "/";
+        dirField.setText(currentDir);
+        browseList.removeAllViews();
+        browseRaw.setText("Открываю " + currentDir + "...");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final DvrTestClient.BrowseResult r = DvrTestClient.browse(currentDir);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        showBrowseResult(r);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void showBrowseResult(DvrTestClient.BrowseResult r) {
+        browseList.removeAllViews();
+        if (!r.error.isEmpty()) {
+            browseRaw.setText("Ошибка: " + r.error);
+            return;
+        }
+        List<DvrTestClient.Entry> entries = r.entries;
+        if (entries.isEmpty()) {
+            browseRaw.setText("Ссылок-элементов не нашёл — сырой ответ сервера:\n" + r.rawResponse);
+            return;
+        }
+        browseRaw.setText("Найдено элементов: " + entries.size());
+
+        LinearLayout up = new LinearLayout(this);
+        Button upBtn = new Button(this);
+        upBtn.setText(".. (вверх)");
+        upBtn.setAllCaps(false);
+        upBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                String p = currentDir;
+                if (p.endsWith("/")) p = p.substring(0, p.length() - 1);
+                int slash = p.lastIndexOf('/');
+                openDir(slash > 0 ? p.substring(0, slash + 1) : "/");
+            }
+        });
+        up.addView(upBtn);
+        browseList.addView(up);
+
+        for (final DvrTestClient.Entry e : entries) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setPadding(0, dp(4), 0, dp(4));
+
+            Button nameBtn = new Button(this);
+            nameBtn.setText(e.name + (e.isDir ? "/" : ""));
+            nameBtn.setAllCaps(false);
+            if (e.isDir) {
+                nameBtn.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        openDir(currentDir + e.name + "/");
+                    }
+                });
+            }
+            row.addView(nameBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            if (!e.isDir) {
+                final TextView prog = new TextView(this);
+                Button saveBtn = new Button(this);
+                saveBtn.setText("Сохранить");
+                saveBtn.setAllCaps(false);
+                saveBtn.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        downloadEntry(currentDir + e.name, e.name, prog);
+                    }
+                });
+                row.addView(saveBtn);
+                browseList.addView(row);
+                browseList.addView(prog);
+            } else {
+                browseList.addView(row);
+            }
+        }
+    }
+
+    private void downloadEntry(final String fullFsPath, final String fileName, final TextView prog) {
+        File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "UniZDvrTest");
+        if (!dir.exists() && !dir.mkdirs()) {
+            prog.setText("Не удалось создать папку " + dir);
+            return;
+        }
+        final File dest = new File(dir, fileName);
+        final String requestPath = DvrTestClient.downloadPathFor(fullFsPath);
+        prog.setText("Скачивание: 0%");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    DvrTestClient.downloadGet(requestPath, dest, new DvrTestClient.Progress() {
+                        private long lastUpdate;
+
+                        @Override
+                        public void onProgress(final long written, final long total) {
+                            long now = System.currentTimeMillis();
+                            if (now - lastUpdate < 300) return;
+                            lastUpdate = now;
+                            runOnUiThread(new Runnable() {
+                                @Override
+                                public void run() {
+                                    if (total > 0) {
+                                        prog.setText("Скачивание: " + (written * 100 / total) + "%  ("
+                                                + written + " из " + total + " Б)");
+                                    } else {
+                                        prog.setText("Скачивание: " + written + " Б");
+                                    }
+                                }
+                            });
+                        }
+                    });
+                    final long size = dest.length();
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            prog.setText("Готово: " + dest.getAbsolutePath() + " (" + size + " Б)");
+                        }
+                    });
+                } catch (final Throwable t) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            prog.setText("Ошибка: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+                        }
+                    });
+                }
             }
         }).start();
     }

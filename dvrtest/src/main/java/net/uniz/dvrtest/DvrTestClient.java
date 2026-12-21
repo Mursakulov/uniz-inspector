@@ -11,10 +11,15 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Маленький тестовый клиент — целиком на голом {@link Socket}, без HttpURLConnection.
@@ -223,6 +228,101 @@ final class DvrTestClient {
                 while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
             }
             return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        } finally {
+            try { socket.close(); } catch (IOException ignored) { }
+        }
+    }
+
+    // ---------------------------------------------------------------- проводник по папкам модуля
+    //
+    // Листинг через getFileList (порт 7788) подтверждённо не видит существующие файлы (2026-12-21,
+    // см. docs/CAR-FINDINGS.md, раздел K). Реальные файлы лежат на самом модуле по путям вида
+    // /tmp/mmc01/NOR/... Эти методы пробуют обычный GET на сам путь (как делают классические
+    // встроенные HTTP-серверы для директорий — автоиндекс со списком ссылок <a href="...">) и
+    // разбирают его, если сервер его отдаёт. Если нет — возвращают сырой текст, чтобы было видно,
+    // что сервер реально прислал, и подстроиться по месту.
+
+    static final class Entry {
+        String name;
+        boolean isDir;
+    }
+
+    static final class BrowseResult {
+        String rawResponse = "";
+        String error = "";
+        final List<Entry> entries = new ArrayList<>();
+    }
+
+    private static final Pattern HREF = Pattern.compile("href=\"([^\"]+)\"", Pattern.CASE_INSENSITIVE);
+
+    /** GET на произвольный путь модуля (не через /file/root) — для проверки автоиндекса каталога. */
+    static BrowseResult browse(String dirPath) {
+        BrowseResult r = new BrowseResult();
+        try {
+            String path = dirPath.endsWith("/") ? dirPath : dirPath + "/";
+            r.rawResponse = rawGetText(HOST, FILE_PORT, path, 2 * 1024 * 1024);
+            Matcher m = HREF.matcher(r.rawResponse);
+            while (m.find()) {
+                String href = m.group(1);
+                if (href == null || href.isEmpty()) continue;
+                if (href.startsWith("?") || href.startsWith("http://") || href.startsWith("https://")) continue;
+                if (href.equals("../") || href.equals("./") || href.equals("/")) continue;
+                Entry e = new Entry();
+                e.isDir = href.endsWith("/");
+                e.name = e.isDir ? href.substring(0, href.length() - 1) : href;
+                // отбросить, если сервер вернул что-то вроде полного пути вместо просто имени
+                if (e.name.contains("/")) {
+                    String[] parts = e.name.split("/");
+                    e.name = parts[parts.length - 1];
+                }
+                if (!e.name.isEmpty()) r.entries.add(e);
+            }
+        } catch (Throwable t) {
+            r.error = t.getClass().getSimpleName() + ": " + t.getMessage();
+        }
+        return r;
+    }
+
+    /** Собирает query для подтверждённо рабочего скачивания: /file/root?filepath=<urlencoded>. */
+    static String downloadPathFor(String fullFsPath) {
+        try {
+            return "/file/root?filepath=" + URLEncoder.encode(fullFsPath, "UTF-8");
+        } catch (Throwable t) {
+            return "/file/root?filepath=" + fullFsPath;
+        }
+    }
+
+    private static String rawGetText(String host, int port, String path, int maxBytes) throws IOException {
+        Socket socket = new Socket();
+        try {
+            socket.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
+            socket.setSoTimeout(READ_TIMEOUT_MS);
+            StringBuilder req = new StringBuilder();
+            req.append("GET ").append(path).append(" HTTP/1.1\r\n");
+            req.append("Host: ").append(host).append(':').append(port).append("\r\n");
+            req.append("Connection: close\r\n\r\n");
+            OutputStream os = socket.getOutputStream();
+            os.write(req.toString().getBytes(StandardCharsets.US_ASCII));
+            os.flush();
+
+            InputStream in = socket.getInputStream();
+            String headerText = readHeaders(in);
+            long contentLength = parseContentLength(headerText);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            if (contentLength >= 0) {
+                long remaining = Math.min(contentLength, maxBytes);
+                while (remaining > 0) {
+                    int n = in.read(buf, 0, (int) Math.min(buf.length, remaining));
+                    if (n == -1) break;
+                    out.write(buf, 0, n);
+                    remaining -= n;
+                }
+            } else {
+                int n;
+                while (out.size() < maxBytes && (n = in.read(buf)) != -1) out.write(buf, 0, n);
+            }
+            return headerText + "\r\n\r\n[тело, " + out.size() + " Б]\r\n" + new String(out.toByteArray(), StandardCharsets.UTF_8);
         } finally {
             try { socket.close(); } catch (IOException ignored) { }
         }
