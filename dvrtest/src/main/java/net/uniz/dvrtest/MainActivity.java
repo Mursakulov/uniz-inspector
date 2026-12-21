@@ -172,9 +172,9 @@ public class MainActivity extends Activity {
         LinearLayout evsRow = new LinearLayout(this);
         evsRow.setOrientation(LinearLayout.HORIZONTAL);
         addEvsButton(evsRow, "Регистратор\n(NOR/EVT/PHO/ADS)", EvsBridge.ACTION_DVR,
-                new String[]{"NOR", "EVT", "PHO", "ADS"});
-        addEvsButton(evsRow, "360°\n(CAM)", EvsBridge.ACTION_HD_360, new String[]{"CAM"});
-        addEvsButton(evsRow, "Задняя\n(EVT)", EvsBridge.ACTION_HD_BACK, new String[]{"EVT"});
+                new String[]{"", "NOR", "EVT", "PHO", "ADS"});
+        addEvsButton(evsRow, "360°\n(CAM)", EvsBridge.ACTION_HD_360, new String[]{"", "CAM"});
+        addEvsButton(evsRow, "Задняя\n(EVT)", EvsBridge.ACTION_HD_BACK, new String[]{"", "EVT"});
         col.addView(evsRow);
 
         evsStatus = new TextView(this);
@@ -390,6 +390,11 @@ public class MainActivity extends Activity {
                             evsStatus.setText(action + " → ошибка: " + error);
                             return;
                         }
+                        if (root.isEmpty()) {
+                            evsStatus.setText(action + " → сервис подключился, но вернул ПУСТОЙ root "
+                                    + "(локального пути у него нет — видимо, этот сервис отдаёт только сетевой модуль)");
+                            return;
+                        }
                         evsStatus.setText(action + " → root = " + root + "\nЛистаю " + Arrays.toString(subdirs) + "...");
                         listEvsFiles(root, subdirs);
                     }
@@ -405,14 +410,29 @@ public class MainActivity extends Activity {
                 final StringBuilder summary = new StringBuilder();
                 final List<File> all = new java.util.ArrayList<>();
                 for (String sub : subdirs) {
-                    File dir = new File(root + "/" + sub);
+                    boolean isRootItself = sub.isEmpty();
+                    File dir = isRootItself ? new File(root) : new File(root + "/" + sub);
                     File[] files = dir.listFiles();
-                    summary.append(sub).append(": ").append(dir.getAbsolutePath())
-                            .append(" — ").append(files == null ? "нет доступа/не существует" : files.length + " файлов")
-                            .append("\n");
-                    if (files != null) {
-                        for (File f : files) if (f.isFile()) all.add(f);
+                    String label = isRootItself ? "(сам корень)" : sub;
+                    if (files == null) {
+                        summary.append(label).append(": ").append(dir.getAbsolutePath())
+                                .append(" — нет доступа/не существует\n");
+                        continue;
                     }
+                    if (isRootItself) {
+                        // Показываем реальные имена того, что лежит в корне — не гадаем по
+                        // жёстко зашитым NOR/EVT/PHO/ADS/CAM из декомпиля, вдруг тут иначе.
+                        StringBuilder names = new StringBuilder();
+                        for (File f : files) {
+                            names.append(f.isDirectory() ? "[папка] " : "[файл] ").append(f.getName()).append("; ");
+                        }
+                        summary.append(label).append(": ").append(dir.getAbsolutePath())
+                                .append(" — ").append(files.length).append(" элементов: ").append(names).append("\n");
+                    } else {
+                        summary.append(label).append(": ").append(dir.getAbsolutePath())
+                                .append(" — ").append(files.length).append(" файлов\n");
+                    }
+                    for (File f : files) if (f.isFile()) all.add(f);
                 }
                 Collections_sortByTime(all);
                 runOnUiThread(new Runnable() {
