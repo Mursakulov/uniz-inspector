@@ -77,6 +77,17 @@ final class DvrTestClient {
 
     /** POST /getFileList на порт 7788 — голый сокет, тело читаем строго по Content-Length. */
     static JsonResult getFileList(int dirType) {
+        return getFileList(dirType, CHANNEL_ALL);
+    }
+
+    /**
+     * 2026-12-21: пробуем разные значения channel. Раньше всегда слали channel=5 ("все каналы",
+     * наше собственное предположение) — ни разу не получили ни одного файла ни по одной категории,
+     * хотя файл за сегодня точно есть на диске (/tmp/mmc01/NOR/...). Гипотеза: сервер не понимает
+     * "channel=5" как спец-значение "всё", а ищет буквально канал №5, которого нет — и честно
+     * отвечает "успех, 0 файлов". Проверяем channel=0.
+     */
+    static JsonResult getFileList(int dirType, int channel) {
         JsonResult r = new JsonResult();
         try {
             JSONObject req = new JSONObject();
@@ -88,7 +99,7 @@ final class DvrTestClient {
             req.put("pageSize", 30);
             req.put("dirType", dirType);
             req.put("fileType", dirType == DIR_PHOTO ? FILE_TYPE_PHOTO : FILE_TYPE_VIDEO);
-            req.put("channel", CHANNEL_ALL);
+            req.put("channel", channel);
             r.rawRequest = req.toString();
             r.rawResponse = rawPost(HOST, JSON_PORT, "/getFileList", r.rawRequest);
         } catch (Throwable t) {

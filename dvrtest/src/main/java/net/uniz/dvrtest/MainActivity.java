@@ -72,12 +72,32 @@ public class MainActivity extends Activity {
             b.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    testList(dirType);
+                    testList(dirType, DvrTestClient.CHANNEL_ALL);
                 }
             });
             catRow.addView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         }
         col.addView(catRow);
+
+        TextView catRow2Label = new TextView(this);
+        catRow2Label.setText("То же самое, но channel=0 (не 5 — проверка гипотезы):");
+        catRow2Label.setTextSize(12);
+        col.addView(catRow2Label);
+        LinearLayout catRow2 = new LinearLayout(this);
+        catRow2.setOrientation(LinearLayout.HORIZONTAL);
+        for (final int dirType : DvrTestClient.allDirTypes()) {
+            Button b = new Button(this);
+            b.setText(DvrTestClient.dirTypeName(dirType));
+            b.setAllCaps(false);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    testList(dirType, 0);
+                }
+            });
+            catRow2.addView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        col.addView(catRow2);
 
         TextView dlLabel = new TextView(this);
         dlLabel.setText("2) Скачать файл по filePath (GET, порт " + DvrTestClient.FILE_PORT + "):");
@@ -155,12 +175,12 @@ public class MainActivity extends Activity {
         return (int) (v * getResources().getDisplayMetrics().density);
     }
 
-    private void testList(final int dirType) {
-        status.setText("Запрашиваю список (" + DvrTestClient.dirTypeName(dirType) + ")...");
+    private void testList(final int dirType, final int channel) {
+        status.setText("Запрашиваю список (" + DvrTestClient.dirTypeName(dirType) + ", channel=" + channel + ")...");
         new Thread(new Runnable() {
             @Override
             public void run() {
-                final DvrTestClient.JsonResult r = DvrTestClient.getFileList(dirType);
+                final DvrTestClient.JsonResult r = DvrTestClient.getFileList(dirType, channel);
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
