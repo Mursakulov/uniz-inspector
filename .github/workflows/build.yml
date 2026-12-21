@@ -36,9 +36,11 @@ jobs:
           ./gradlew --no-daemon assembleDebug
           VER=$(grep -oP "versionName '\K[^']+" app/build.gradle)
           DVR_VER=$(grep -oP "versionName '\K[^']+" dvrexport/build.gradle)
+          TEST_VER=$(grep -oP "versionName '\K[^']+" dvrtest/build.gradle)
           mkdir -p out
           cp app/build/outputs/apk/debug/app-debug.apk "out/UniZInspector-v$VER-b${{ github.run_number }}.apk"
           cp dvrexport/build/outputs/apk/debug/dvrexport-debug.apk "out/UniZDvrExport-v$DVR_VER-b${{ github.run_number }}.apk"
+          cp dvrtest/build/outputs/apk/debug/dvrtest-debug.apk "out/UniZDvrTest-v$TEST_VER-b${{ github.run_number }}.apk"
           ls -l out
           APKSIGNER="$ANDROID_HOME"/build-tools/$(ls "$ANDROID_HOME"/build-tools | sort -V | tail -1)/apksigner
           for f in out/*.apk; do

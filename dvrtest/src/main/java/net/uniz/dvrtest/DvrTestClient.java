@@ -1,0 +1,230 @@
+package net.uniz.dvrtest;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+
+/**
+ * Маленький тестовый клиент — целиком на голом {@link Socket}, без HttpURLConnection.
+ * Это ровно метод, подтверждённый рабочим 2026-12-21 через adb-forward + nc-relay (байт в байт,
+ * 189 338 545 Б за 11.9с) и затем перенесённый в Inspector/DvrClient в виде двух версий:
+ * v1 (ждать EOF после "Connection: close") — сервер порта 7788 этот заголовок игнорирует и
+ * соединение не закрывает, получили SocketTimeoutException;
+ * v2 (эта) — читать тело строго по Content-Length, не дожидаясь, чтобы сервер сам закрыл сокет.
+ * <p>
+ * Это приложение — чистый, отдельный от Inspector тест: та же голая механика, без истории
+ * прежних попыток и легаси-кода, специально чтобы изолированно проверить на магнитоле, как
+ * установленное стороннее приложение (не adb shell, не root) разговаривает с модулем
+ * регистратора по сети.
+ */
+final class DvrTestClient {
+    static final String HOST = "192.168.3.101";
+    static final int JSON_PORT = 7788;
+    static final int FILE_PORT = 80;
+
+    private static final int CONNECT_TIMEOUT_MS = 10000;
+    private static final int READ_TIMEOUT_MS = 20000;
+
+    static final int DIR_PHOTO = 0;
+    static final int DIR_CYCLE = 1;
+    static final int DIR_EMERGENCY = 2;
+    static final int DIR_DAS = 3;
+    static final int DIR_CAM = 4;
+    private static final int FILE_TYPE_VIDEO = 0;
+    private static final int FILE_TYPE_PHOTO = 2;
+    static final int CHANNEL_ALL = 5;
+
+    private DvrTestClient() {
+    }
+
+    static String dirTypeName(int t) {
+        switch (t) {
+            case DIR_PHOTO: return "Фото";
+            case DIR_CYCLE: return "Обычная";
+            case DIR_EMERGENCY: return "Экстренная";
+            case DIR_DAS: return "ДАС";
+            case DIR_CAM: return "Камера";
+            default: return "тип " + t;
+        }
+    }
+
+    static int[] allDirTypes() {
+        return new int[]{DIR_CYCLE, DIR_EMERGENCY, DIR_DAS, DIR_CAM, DIR_PHOTO};
+    }
+
+    static final class JsonResult {
+        String rawRequest = "";
+        String rawResponse = "";
+        String error = "";
+    }
+
+    /** POST /getFileList на порт 7788 — голый сокет, тело читаем строго по Content-Length. */
+    static JsonResult getFileList(int dirType) {
+        JsonResult r = new JsonResult();
+        try {
+            JSONObject req = new JSONObject();
+            JSONObject dateScope = new JSONObject();
+            dateScope.put("StartDate", "1970-01-01 00:00:00");
+            dateScope.put("EndDate", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date()));
+            req.put("dateScope", dateScope);
+            req.put("index", 0);
+            req.put("pageSize", 30);
+            req.put("dirType", dirType);
+            req.put("fileType", dirType == DIR_PHOTO ? FILE_TYPE_PHOTO : FILE_TYPE_VIDEO);
+            req.put("channel", CHANNEL_ALL);
+            r.rawRequest = req.toString();
+            r.rawResponse = rawPost(HOST, JSON_PORT, "/getFileList", r.rawRequest);
+        } catch (Throwable t) {
+            r.error = t.getClass().getSimpleName() + ": " + t.getMessage();
+        }
+        return r;
+    }
+
+    interface Progress {
+        void onProgress(long written, long total);
+    }
+
+    /**
+     * Прямой GET на порт 80 — ровно то же самое, что делал curl через relay сегодня, но без
+     * relay/forward: приложение на магнитоле обращается к 192.168.3.101 напрямую, т.к. сидит в
+     * той же сети, что и сам модуль.
+     */
+    static void downloadGet(String filePath, File dest, Progress progress) throws IOException {
+        URL u = new URL(filePath.startsWith("http") ? filePath : "http://" + HOST + ":" + FILE_PORT + filePath);
+        String host = u.getHost();
+        int port = u.getPort() > 0 ? u.getPort() : FILE_PORT;
+        String path = u.getFile();
+
+        Socket socket = new Socket();
+        File tmp = new File(dest.getParentFile(), dest.getName() + ".part");
+        try {
+            socket.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
+            socket.setSoTimeout(READ_TIMEOUT_MS);
+
+            StringBuilder req = new StringBuilder();
+            req.append("GET ").append(path).append(" HTTP/1.1\r\n");
+            req.append("Host: ").append(host).append(':').append(port).append("\r\n");
+            req.append("Connection: close\r\n");
+            req.append("\r\n");
+            OutputStream os = socket.getOutputStream();
+            os.write(req.toString().getBytes(StandardCharsets.US_ASCII));
+            os.flush();
+
+            InputStream in = socket.getInputStream();
+            long[] headerInfo = new long[2]; // [0]=contentLength(-1 если нет), [1]=байт заголовков уже вычтен
+            String headerText = readHeaders(in);
+            long contentLength = parseContentLength(headerText);
+
+            FileOutputStream out = new FileOutputStream(tmp);
+            byte[] buf = new byte[65536];
+            long written = 0;
+            try {
+                if (contentLength >= 0) {
+                    long remaining = contentLength;
+                    while (remaining > 0) {
+                        int n = in.read(buf, 0, (int) Math.min(buf.length, remaining));
+                        if (n == -1) break;
+                        out.write(buf, 0, n);
+                        written += n;
+                        remaining -= n;
+                        if (progress != null) progress.onProgress(written, contentLength);
+                    }
+                } else {
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        out.write(buf, 0, n);
+                        written += n;
+                        if (progress != null) progress.onProgress(written, -1);
+                    }
+                }
+            } finally {
+                out.close();
+            }
+            if (!tmp.renameTo(dest)) throw new IOException("не удалось переименовать .part в итоговое имя");
+        } finally {
+            try { socket.close(); } catch (IOException ignored) { }
+        }
+    }
+
+    private static String readHeaders(InputStream in) throws IOException {
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        int state = 0;
+        while (state < 4) {
+            int b = in.read();
+            if (b == -1) throw new IOException("сервер закрыл соединение до конца заголовков");
+            buf.write(b);
+            if ((state == 0 || state == 2) && b == '\r') state++;
+            else if ((state == 1 || state == 3) && b == '\n') state++;
+            else state = (b == '\r') ? 1 : 0;
+        }
+        return new String(buf.toByteArray(), StandardCharsets.ISO_8859_1);
+    }
+
+    private static long parseContentLength(String headerText) {
+        for (String line : headerText.split("\r\n")) {
+            int colon = line.indexOf(':');
+            if (colon > 0 && line.substring(0, colon).trim().equalsIgnoreCase("content-length")) {
+                try {
+                    return Long.parseLong(line.substring(colon + 1).trim());
+                } catch (NumberFormatException ignored) {
+                    return -1;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private static String rawPost(String host, int port, String path, String json) throws IOException {
+        byte[] body = json.getBytes(StandardCharsets.UTF_8);
+        Socket socket = new Socket();
+        try {
+            socket.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
+            socket.setSoTimeout(READ_TIMEOUT_MS);
+
+            StringBuilder req = new StringBuilder();
+            req.append("POST ").append(path).append(" HTTP/1.1\r\n");
+            req.append("Host: ").append(host).append(':').append(port).append("\r\n");
+            req.append("Content-Type: application/json; charset=utf-8\r\n");
+            req.append("Content-Length: ").append(body.length).append("\r\n");
+            req.append("Connection: close\r\n");
+            req.append("\r\n");
+            OutputStream os = socket.getOutputStream();
+            os.write(req.toString().getBytes(StandardCharsets.US_ASCII));
+            os.write(body);
+            os.flush();
+
+            InputStream in = socket.getInputStream();
+            String headerText = readHeaders(in);
+            long contentLength = parseContentLength(headerText);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            if (contentLength >= 0) {
+                long remaining = contentLength;
+                while (remaining > 0) {
+                    int n = in.read(buf, 0, (int) Math.min(buf.length, remaining));
+                    if (n == -1) break;
+                    out.write(buf, 0, n);
+                    remaining -= n;
+                }
+            } else {
+                int n;
+                while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+            }
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        } finally {
+            try { socket.close(); } catch (IOException ignored) { }
+        }
+    }
+}

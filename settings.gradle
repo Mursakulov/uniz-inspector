@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 rootProject.name = "UniZInspector"
 include(":app")
 include(":dvrexport")
+include(":dvrtest")
