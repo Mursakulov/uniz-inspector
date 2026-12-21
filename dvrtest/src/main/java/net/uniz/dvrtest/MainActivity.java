@@ -82,6 +82,10 @@ public class MainActivity extends Activity {
 
         pathField = new EditText(this);
         pathField.setHint("вставь filePath из ответа выше, напр. /file/root?filepath=...");
+        // Реальный файл, подтверждённый рабочим 2026-12-21 через adb-forward+relay (байт в байт,
+        // 189 338 545 Б). Подставлен по умолчанию, чтобы не набирать длинный путь вручную в машине —
+        // просто сотри/замени, когда понадобится другой файл.
+        pathField.setText("/file/root?filepath=%2Ftmp%2Fmmc01%2FNOR%2FNOR_20261221_172625_M_04101.mp4");
         col.addView(pathField);
 
         Button downloadBtn = new Button(this);
