@@ -66,7 +66,7 @@ public class SendToPhoneActivity extends Activity {
         page.setPadding(pad, pad, pad, pad);
 
         TextView title = new TextView(this);
-        title.setText("Отправить на телефон");
+        title.setText(getString(R.string.send_to_phone_title));
         title.setTextSize(18);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         page.addView(title, matchWrap());
@@ -97,7 +97,7 @@ public class SendToPhoneActivity extends Activity {
 
         Button closeBtn = new Button(this);
         closeBtn.setAllCaps(false);
-        closeBtn.setText("Готово");
+        closeBtn.setText(getString(R.string.done));
         LinearLayout.LayoutParams closeLp = matchWrap();
         closeLp.topMargin = dp(16);
         closeBtn.setOnClickListener(new View.OnClickListener() {
@@ -114,7 +114,7 @@ public class SendToPhoneActivity extends Activity {
         TopInset.apply(page);
 
         if (dir == null || !dir.isDirectory()) {
-            statusView.setText("Нет файлов для отправки.");
+            statusView.setText(getString(R.string.no_files_to_send));
             return;
         }
         File[] files = dir.listFiles();
@@ -135,21 +135,19 @@ public class SendToPhoneActivity extends Activity {
                     }
                 });
             }
-        });
+        }, getString(R.string.phone_page_no_files), getString(R.string.phone_page_forbidden));
         try {
             server.start(new int[]{8080, 8081, 8082, 8083, 8084, 8085, 0});
         } catch (IOException e) {
-            statusView.setText("Не удалось запустить сервер: " + e.getMessage());
+            statusView.setText(getString(R.string.server_start_failed, e.getMessage()));
         }
     }
 
     private void updateFilesText() {
         if (sentCount >= totalCount && totalCount > 0) {
-            filesView.setText("Отправлено и удалено с магнитолы: " + sentCount + " из " + totalCount
-                    + ". Можно закрыть это окно.");
+            filesView.setText(getString(R.string.sent_all_done, sentCount, totalCount));
         } else {
-            filesView.setText("Отправлено: " + sentCount + " из " + totalCount
-                    + " (каждый файл удаляется с магнитолы сразу после отправки).");
+            filesView.setText(getString(R.string.sent_progress, sentCount, totalCount));
         }
     }
 
@@ -184,11 +182,10 @@ public class SendToPhoneActivity extends Activity {
         urlView.setText(url);
         if (url.isEmpty()) {
             qrView.setImageBitmap(null);
-            statusView.setText("Нет Wi-Fi. Подключите магнитолу к точке доступа телефона и подождите "
-                    + "несколько секунд.");
+            statusView.setText(getString(R.string.no_wifi_hint));
         } else {
             qrView.setImageBitmap(QrUtil.make(url, dp(220)));
-            statusView.setText("Наведите камеру телефона на QR-код — откроется список файлов.");
+            statusView.setText(getString(R.string.scan_hint));
         }
     }
 

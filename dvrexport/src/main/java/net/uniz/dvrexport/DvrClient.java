@@ -92,16 +92,16 @@ final class DvrClient {
         return DEFAULT_HOST.equals(HOST) && JSON_PORT == DEFAULT_JSON_PORT && FILE_PORT == DEFAULT_FILE_PORT;
     }
 
-    static String dirTypeName(int t) {
+    static String dirTypeName(android.content.Context c, int t) {
         switch (t) {
             case DIR_PHOTO:
-                return "Фото";
+                return c.getString(R.string.cat_photo);
             case DIR_CYCLE:
-                return "Обычные видео";
+                return c.getString(R.string.cat_regular);
             case DIR_EMERGENCY:
-                return "Защищённые видео (удар/SOS)";
+                return c.getString(R.string.cat_protected);
             default:
-                return "Тип " + t;
+                return c.getString(R.string.cat_unknown_type, t);
         }
     }
 

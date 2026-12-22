@@ -53,7 +53,7 @@ public class PhotoViewActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         Button close = new Button(this);
-        close.setText("Закрыть");
+        close.setText(getString(R.string.close));
         close.setAllCaps(false);
         close.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -68,7 +68,7 @@ public class PhotoViewActivity extends Activity {
         TopInset.apply(root);
 
         if (url == null || url.isEmpty()) {
-            Toast.makeText(this, "Нет ссылки на файл", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, getString(R.string.no_file_link), Toast.LENGTH_LONG).show();
             return;
         }
         new Thread(new Runnable() {
@@ -81,7 +81,7 @@ public class PhotoViewActivity extends Activity {
                         @Override
                         public void run() {
                             if (bmp != null) image.setImageBitmap(bmp);
-                            else Toast.makeText(PhotoViewActivity.this, "Не удалось открыть фото", Toast.LENGTH_LONG).show();
+                            else Toast.makeText(PhotoViewActivity.this, getString(R.string.photo_open_error), Toast.LENGTH_LONG).show();
                         }
                     });
                 } catch (final Throwable t) {
@@ -89,7 +89,8 @@ public class PhotoViewActivity extends Activity {
                         @Override
                         public void run() {
                             Toast.makeText(PhotoViewActivity.this,
-                                    "Ошибка: " + t.getClass().getSimpleName() + ": " + t.getMessage(),
+                                    getString(R.string.generic_error,
+                                            t.getClass().getSimpleName() + ": " + t.getMessage()),
                                     Toast.LENGTH_LONG).show();
                         }
                     });

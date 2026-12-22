@@ -54,7 +54,7 @@ public class FolderPickerActivity extends Activity {
         root.setPadding(pad, pad, pad, pad);
 
         TextView title = new TextView(this);
-        title.setText("Куда сохранить?");
+        title.setText(getString(R.string.where_to_save));
         title.setTextSize(18);
         root.addView(title);
 
@@ -73,7 +73,7 @@ public class FolderPickerActivity extends Activity {
         buttons.setPadding(0, dp(8), 0, 0);
 
         hereButton = new Button(this);
-        hereButton.setText("Сохранить сюда");
+        hereButton.setText(getString(R.string.save_here));
         hereButton.setAllCaps(false);
         hereButton.setEnabled(false);
         hereButton.setOnClickListener(new View.OnClickListener() {
@@ -81,7 +81,7 @@ public class FolderPickerActivity extends Activity {
             public void onClick(View v) {
                 if (current == null) return;
                 if (!current.exists() && !current.mkdirs()) {
-                    Toast.makeText(FolderPickerActivity.this, "Не удалось создать папку", Toast.LENGTH_LONG).show();
+                    Toast.makeText(FolderPickerActivity.this, getString(R.string.folder_create_failed), Toast.LENGTH_LONG).show();
                     return;
                 }
                 Intent data = new Intent();
@@ -94,7 +94,7 @@ public class FolderPickerActivity extends Activity {
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         Button cancel = new Button(this);
-        cancel.setText("Отмена");
+        cancel.setText(getString(R.string.cancel));
         cancel.setAllCaps(false);
         cancel.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -145,10 +145,12 @@ public class FolderPickerActivity extends Activity {
         atRootList = true;
         current = null;
         hereButton.setEnabled(false);
-        pathLabel.setText("Выберите внутреннюю память или флешку");
+        pathLabel.setText(getString(R.string.choose_storage));
         List<String> labels = new ArrayList<>();
         for (int i = 0; i < roots.size(); i++) {
-            labels.add((i == 0 ? "\uD83D\uDCF1 Внутр. память: " : "\uD83D\uDD0C Флешка: ") + roots.get(i).getAbsolutePath());
+            labels.add(i == 0
+                    ? getString(R.string.internal_storage_item, roots.get(i).getAbsolutePath())
+                    : getString(R.string.external_storage_item, roots.get(i).getAbsolutePath()));
         }
         listView.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, labels));
     }
@@ -172,7 +174,7 @@ public class FolderPickerActivity extends Activity {
         });
 
         List<String> labels = new ArrayList<>();
-        labels.add("\u2B06\uFE0F .. (назад)");
+        labels.add(getString(R.string.up_dir_item));
         for (File k : shownDirs) labels.add("\uD83D\uDCC1 " + k.getName());
         listView.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, labels));
     }

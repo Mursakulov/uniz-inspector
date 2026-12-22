@@ -37,16 +37,24 @@ final class SendToPhoneServer {
     private final File dir;
     private final String token;
     private final Listener listener;
+    // Локализованные тексты для HTML-страниц сервера — сам класс чистый Java без Context,
+    // поэтому строки резолвятся на стороне Activity (через getString(...)) и передаются сюда
+    // готовыми, а не через R.string напрямую.
+    private final String noFilesText;
+    private final String forbiddenPageText;
 
     private ServerSocket serverSocket;
     private ExecutorService pool;
     private volatile boolean running;
     private int port;
 
-    SendToPhoneServer(File dir, String token, Listener listener) {
+    SendToPhoneServer(File dir, String token, Listener listener,
+                       String noFilesText, String forbiddenPageText) {
         this.dir = dir;
         this.token = token;
         this.listener = listener;
+        this.noFilesText = noFilesText;
+        this.forbiddenPageText = forbiddenPageText;
     }
 
     synchronized int start(int[] ports) throws IOException {
@@ -166,7 +174,7 @@ final class SendToPhoneServer {
 
             if ("/".equals(path)) {
                 if (!tokenOk(query)) {
-                    respond(out, 403, "text/html; charset=utf-8", FORBIDDEN_PAGE.getBytes("UTF-8"));
+                    respond(out, 403, "text/html; charset=utf-8", forbiddenPage().getBytes("UTF-8"));
                     return;
                 }
                 respond(out, 200, "text/html; charset=utf-8", indexHtml().getBytes("UTF-8"));
@@ -205,7 +213,7 @@ final class SendToPhoneServer {
                 .append("<body style=\"font-family:sans-serif;padding:16px\">")
                 .append("<h3>UNI-Z DVR Export</h3>");
         if (files == null || files.length == 0) {
-            sb.append("<p>Файлов нет.</p>");
+            sb.append("<p>").append(escapeHtml(noFilesText)).append("</p>");
         } else {
             java.util.Arrays.sort(files, new java.util.Comparator<File>() {
                 @Override
@@ -291,11 +299,12 @@ final class SendToPhoneServer {
         return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
     }
 
-    private static final String FORBIDDEN_PAGE =
-            "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head>"
-                    + "<body style=\"font-family:sans-serif;padding:24px\"><h3>UNI-Z DVR Export</h3>"
-                    + "<p>Отсканируйте QR-код на экране магнитолы или введите полный адрес вместе с параметром ?k=...</p>"
-                    + "</body></html>";
+    private String forbiddenPage() {
+        return "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head>"
+                + "<body style=\"font-family:sans-serif;padding:24px\"><h3>UNI-Z DVR Export</h3>"
+                + "<p>" + escapeHtml(forbiddenPageText) + "</p>"
+                + "</body></html>";
+    }
 
     private static String readLine(InputStream in) throws IOException {
         StringBuilder sb = new StringBuilder();
