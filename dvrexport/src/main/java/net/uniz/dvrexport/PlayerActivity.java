@@ -104,11 +104,25 @@ public class PlayerActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        // MediaController перехватывает первый "назад" на себя (прячет свою панель управления,
-        // не закрывая экран) — поэтому жест срабатывал только со второго-третьего раза. Делаем
-        // "назад" равнозначным кнопке "Закрыть": всегда выходим сразу, возвращая туда, откуда
-        // запустили воспроизведение (в список файлов той же папки).
         finish();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        // onBackPressed() сам по себе не помогал: MediaController — отдельная вью, которая
+        // перехватывает клавишу "назад" ещё ДО того, как она доходит до Activity.onBackPressed()
+        // (стандартный порядок у Android: Activity.dispatchKeyEvent сначала отдаёт событие во
+        // всю иерархию вью через window.superDispatchKeyEvent — и только если никто его не
+        // "съел", событие доходит до onBackPressed()). Поэтому первое нажатие "назад"
+        // MediaController тихо забирал себе (прятал свою панель управления), и Activity об этом
+        // даже не узнавала — отсюда "срабатывает со второго-третьего раза". Перехватываем
+        // клавишу здесь, раньше иерархии вью, и сразу выходим — так же, как кнопка "Закрыть".
+        if (event.getKeyCode() == android.view.KeyEvent.KEYCODE_BACK
+                && event.getAction() == android.view.KeyEvent.ACTION_UP) {
+            finish();
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     private int dp(int v) {

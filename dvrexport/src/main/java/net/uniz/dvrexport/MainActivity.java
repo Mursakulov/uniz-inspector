@@ -78,6 +78,7 @@ public class MainActivity extends Activity {
     private ScrollView scroll;
     private TextView status;
     private TextView serverBanner;
+    private TextView topInsetDebug;
     private LinearLayout selectionBar;
     private TextView selectionCountText;
     private boolean selectionMode = false;
@@ -164,6 +165,15 @@ public class MainActivity extends Activity {
             serverBanner.setTextColor(Color.rgb(160, 90, 0));
             leftCol.addView(serverBanner);
             updateServerBanner();
+
+            // Диагностика отступа сверху (только dev-сборка) — показывает реальные цифры с
+            // этого конкретного устройства вместо гаданий: Ceyhun жаловался на "огромный"
+            // отступ, но прошлая правка (условная проверка позиции окна) могла не помочь, если
+            // окно и так рисуется с y=0 — тогда дело в самом значении systemStatusBarPx().
+            topInsetDebug = new TextView(this);
+            topInsetDebug.setTextSize(9);
+            topInsetDebug.setTextColor(Color.rgb(180, 60, 60));
+            leftCol.addView(topInsetDebug);
         }
 
         LinearLayout categories = new LinearLayout(this);
@@ -274,6 +284,16 @@ public class MainActivity extends Activity {
         setContentView(root);
         TopInset.apply(leftCol);
         TopInset.apply(rightCol);
+        if (topInsetDebug != null) {
+            // apply() сам делает root.post(...) — читаем last() следующим post'ом на той же
+            // вью, чтобы точно оказаться в очереди после него.
+            rightCol.post(new Runnable() {
+                @Override
+                public void run() {
+                    topInsetDebug.setText(TopInset.last());
+                }
+            });
+        }
 
         Object retained = getLastNonConfigurationInstance();
         if (retained instanceof RetainedState) {
@@ -717,12 +737,17 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    /** Контекстная полоса выбора сверху вместо обычной status-строки, пока selectionMode активен. */
+    /**
+     * Контекстная полоса выбора сверху вместо обычной status-строки, пока selectionMode активен.
+     * INVISIBLE, а не GONE — место под эту строку всегда зарезервировано (видна она или нет),
+     * поэтому её появление/исчезновение не сдвигает сетку с роликами на несколько пикселей вниз
+     * и обратно (раньше сдвигало, т.к. GONE убирает строку из вёрстки целиком).
+     */
     private void updateSelectionBar() {
         int n = selected.size();
         boolean show = selectionMode && n > 0;
-        selectionBar.setVisibility(show ? View.VISIBLE : View.GONE);
-        status.setVisibility(show ? View.GONE : View.VISIBLE);
+        selectionBar.setVisibility(show ? View.VISIBLE : View.INVISIBLE);
+        status.setVisibility(show ? View.INVISIBLE : View.VISIBLE);
         if (show) selectionCountText.setText("Выбрано: " + n);
     }
 

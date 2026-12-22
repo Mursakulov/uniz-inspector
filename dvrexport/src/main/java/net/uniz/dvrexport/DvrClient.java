@@ -153,7 +153,13 @@ final class DvrClient {
             }
             all.files.addAll(r.files);
             all.returnFileNum += r.returnFileNum;
-            all.totalFileNum = r.totalFileNum;
+            // totalFileNum в ответе сервера — НЕ абсолютный итог по категории (это было неверное
+            // предположение), а "сколько файлов осталось начиная с этого index" (убывающий
+            // счётчик): на скриншотах 282 файла дали totalFileNum=82 на последней странице
+            // (index=2), 250 файлов дали 50 — в обоих случаях 82=282-200, 50=250-200, то есть
+            // index*PAGE_SIZE + totalFileNum. Исправлено — восстанавливаем настоящий итог именно
+            // так, а не просто берём последнее totalFileNum как есть.
+            all.totalFileNum = index * PAGE_SIZE + r.totalFileNum;
             all.message = r.message;
             if (r.returnFileNum < PAGE_SIZE) break; // последняя страница
             index++;

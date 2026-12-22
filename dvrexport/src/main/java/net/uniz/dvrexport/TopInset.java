@@ -32,7 +32,21 @@ final class TopInset {
     static final int AIR_DP = 16;
     static final int FLOOR_PX = 80;
 
+    private static volatile String last = "ещё не применялось";
+
     private TopInset() {
+    }
+
+    /**
+     * Последний рассчитанный отступ и из чего он сложился — для отладки (см. диагностическую
+     * строку в MainActivity, только dev-сборка). Нужно, потому что проверка loc[1]==0 "на
+     * глаз" ничего не доказывает: если окно и так рисуется с y=0 (как на магнитоле), условная
+     * проверка не меняет результат — тогда искать причину "огромного" отступа нужно в самом
+     * значении systemStatusBarPx(), а не в логике apply(). Без реальных цифр с конкретного
+     * телефона это гадание, а не диагностика.
+     */
+    static String last() {
+        return last;
     }
 
     private static int dp(Context c, int v) {
@@ -65,6 +79,10 @@ final class TopInset {
                 int covered = Math.max(0, sys - loc[1]);
                 int target = Math.max(sys + air, FLOOR_PX);
                 int added = covered > 0 ? Math.max(0, target - loc[1]) : 0;
+                last = "sys=" + sys + "px air=" + air + "px floor=" + FLOOR_PX
+                        + "px target=" + target + "px loc.y=" + loc[1] + "px basePad="
+                        + basePad + "px added=" + added + "px итог=" + (basePad + added) + "px";
+                android.util.Log.i("TopInset", last);
                 if (added > 0) {
                     root.setPadding(root.getPaddingLeft(), basePad + added,
                             root.getPaddingRight(), root.getPaddingBottom());
