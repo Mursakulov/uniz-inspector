@@ -97,11 +97,11 @@ final class DvrClient {
             case DIR_PHOTO:
                 return "Фото";
             case DIR_CYCLE:
-                return "Обычная запись";
+                return "Обычные видео";
             case DIR_EMERGENCY:
-                return "Экстренная (удар/SOS)";
+                return "Защищённые видео (удар/SOS)";
             default:
-                return "тип " + t;
+                return "Тип " + t;
         }
     }
 

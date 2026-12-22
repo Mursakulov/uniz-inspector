@@ -294,7 +294,7 @@ final class SendToPhoneServer {
     private static final String FORBIDDEN_PAGE =
             "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head>"
                     + "<body style=\"font-family:sans-serif;padding:24px\"><h3>UNI-Z DVR Export</h3>"
-                    + "<p>Отсканируйте QR-код на экране магнитолы или введите адрес целиком, вместе с ?k=...</p>"
+                    + "<p>Отсканируйте QR-код на экране магнитолы или введите полный адрес вместе с параметром ?k=...</p>"
                     + "</body></html>";
 
     private static String readLine(InputStream in) throws IOException {

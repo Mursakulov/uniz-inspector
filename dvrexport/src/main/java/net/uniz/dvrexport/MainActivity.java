@@ -193,7 +193,7 @@ public class MainActivity extends Activity {
                     }));
             ci++;
         }
-        categories.addView(categoryButton("Всё сразу", Color.rgb(130, 90, 200), new View.OnClickListener() {
+        categories.addView(categoryButton("Все файлы", Color.rgb(130, 90, 200), new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 load(DvrClient.allDirTypes());
@@ -479,7 +479,7 @@ public class MainActivity extends Activity {
         dotByFile.clear();
         updateSelectionBar();
         contentColumn.removeAllViews();
-        status.setText("Получение списка файлов, подождите...");
+        status.setText("Загружается список файлов, подождите...");
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -524,7 +524,7 @@ public class MainActivity extends Activity {
             if (totalReported == files.size()) {
                 st.append(" (сервер подтверждает: всего ").append(totalReported).append(" \u2713)");
             } else {
-                st.append(" \u26A0 сервер сообщает другое число: ").append(totalReported);
+                st.append(" \u26A0 сервер сообщает другое количество: ").append(totalReported);
             }
         }
         if (!errors.isEmpty()) st.append("\nОшибки:\n").append(errors);
@@ -785,7 +785,8 @@ public class MainActivity extends Activity {
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
-                        String msg = "Готово: " + okFinal + " из " + toDownload.size() + " сохранено в " + dir;
+                        String msg = "Готово: " + okFinal + " из " + toDownload.size()
+                                + " файлов сохранено в папку «" + dir + "»";
                         if (errors.length() > 0) msg += "\nОшибки:\n" + errors;
                         status.setText(msg);
                     }
@@ -841,7 +842,7 @@ public class MainActivity extends Activity {
                             status.setText("Не удалось подготовить файлы для отправки.\n" + errors);
                             return;
                         }
-                        String msg = "Готово: " + okFinal + " из " + toSend.size() + " подготовлено.";
+                        String msg = "Готово: " + okFinal + " из " + toSend.size() + " файлов подготовлено.";
                         if (errors.length() > 0) msg += "\nОшибки:\n" + errors;
                         status.setText(msg);
                         Intent i = new Intent(MainActivity.this, SendToPhoneActivity.class);

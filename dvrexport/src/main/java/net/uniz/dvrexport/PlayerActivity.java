@@ -231,7 +231,7 @@ public class PlayerActivity extends Activity {
             @Override
             public boolean onError(MediaPlayer mp, int what, int extra) {
                 Toast.makeText(PlayerActivity.this,
-                        "Не удалось воспроизвести (what=" + what + ", extra=" + extra + ")",
+                        "Не удалось воспроизвести видео (what=" + what + ", extra=" + extra + ")",
                         Toast.LENGTH_LONG).show();
                 return true;
             }

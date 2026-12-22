@@ -146,9 +146,9 @@ public class SendToPhoneActivity extends Activity {
     private void updateFilesText() {
         if (sentCount >= totalCount && totalCount > 0) {
             filesView.setText("Отправлено и удалено с магнитолы: " + sentCount + " из " + totalCount
-                    + ". Можно закрывать.");
+                    + ". Можно закрыть это окно.");
         } else {
-            filesView.setText("Передано " + sentCount + " из " + totalCount
+            filesView.setText("Отправлено: " + sentCount + " из " + totalCount
                     + " (каждый файл удаляется с магнитолы сразу после отправки).");
         }
     }
