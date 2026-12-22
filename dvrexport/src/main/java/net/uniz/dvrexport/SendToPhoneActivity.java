@@ -39,6 +39,8 @@ public class SendToPhoneActivity extends Activity {
     private TextView urlView;
     private TextView statusView;
     private TextView filesView;
+    private int totalCount;
+    private int sentCount;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Runnable tick = new Runnable() {
@@ -115,14 +117,38 @@ public class SendToPhoneActivity extends Activity {
             return;
         }
         File[] files = dir.listFiles();
-        int n = files == null ? 0 : files.length;
-        filesView.setText(n == 1 ? "Готов 1 файл к передаче." : "Готово файлов к передаче: " + n);
+        totalCount = files == null ? 0 : files.length;
+        sentCount = 0;
+        updateFilesText();
 
-        server = new SendToPhoneServer(dir, token);
+        server = new SendToPhoneServer(dir, token, new SendToPhoneServer.Listener() {
+            @Override
+            public void onFileSent(final String name, final long size) {
+                // Память на магнитоле маленькая — файл уже удалён сервером сразу после отправки
+                // (см. SendToPhoneServer.serveFile); здесь только обновляем счётчик на экране.
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        sentCount++;
+                        updateFilesText();
+                    }
+                });
+            }
+        });
         try {
             server.start(new int[]{8080, 8081, 8082, 8083, 8084, 8085, 0});
         } catch (IOException e) {
             statusView.setText("Не удалось запустить сервер: " + e.getMessage());
+        }
+    }
+
+    private void updateFilesText() {
+        if (sentCount >= totalCount && totalCount > 0) {
+            filesView.setText("Отправлено и удалено с магнитолы: " + sentCount + " из " + totalCount
+                    + ". Можно закрывать.");
+        } else {
+            filesView.setText("Передано " + sentCount + " из " + totalCount
+                    + " (каждый файл удаляется с магнитолы сразу после отправки).");
         }
     }
 

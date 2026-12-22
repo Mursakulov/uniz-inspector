@@ -29,17 +29,24 @@ import java.util.concurrent.ThreadFactory;
  */
 final class SendToPhoneServer {
 
+    /** Уведомляет о том, что файл полностью передан телефону и удалён с магнитолы. */
+    interface Listener {
+        void onFileSent(String name, long size);
+    }
+
     private final File dir;
     private final String token;
+    private final Listener listener;
 
     private ServerSocket serverSocket;
     private ExecutorService pool;
     private volatile boolean running;
     private int port;
 
-    SendToPhoneServer(File dir, String token) {
+    SendToPhoneServer(File dir, String token, Listener listener) {
         this.dir = dir;
         this.token = token;
+        this.listener = listener;
     }
 
     synchronized int start(int[] ports) throws IOException {
@@ -239,9 +246,10 @@ final class SendToPhoneServer {
             return;
         }
         String contentType = guessContentType(name);
+        long size = f.length();
         String head = "HTTP/1.1 200 OK\r\n"
                 + "Content-Type: " + contentType + "\r\n"
-                + "Content-Length: " + f.length() + "\r\n"
+                + "Content-Length: " + size + "\r\n"
                 + "Content-Disposition: attachment; filename=\"" + name.replace("\"", "") + "\"\r\n"
                 + "Cache-Control: no-store\r\n"
                 + "Connection: close\r\n\r\n";
@@ -257,6 +265,12 @@ final class SendToPhoneServer {
             fin.close();
         }
         out.flush();
+        // Память на магнитоле маленькая, видео весят много — как только файл целиком ушёл на
+        // телефон (дочитали до конца без IOException), сразу удаляем его с магнитолы, не
+        // дожидаясь закрытия экрана "Отправить на телефон".
+        //noinspection ResultOfMethodCallIgnored
+        f.delete();
+        if (listener != null) listener.onFileSent(name, size);
     }
 
     private static String guessContentType(String name) {
