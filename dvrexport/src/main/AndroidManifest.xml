@@ -15,6 +15,16 @@
         android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
+        <meta-data
+            android:name="dvrexport.author"
+            android:value="Ceyhun Mursakulov" />
+        <meta-data
+            android:name="dvrexport.pasxalka.az"
+            android:value="Pasxalkanı tapdın. İndi bir də vicdanını tap — pulsuz olanı şəxsi mesajla satmağı dayandır." />
+        <meta-data
+            android:name="dvrexport.pasxalka.ru"
+            android:value="Ты нашёл пасхалку. А теперь найди совесть и перестань продавать бесплатное через личку." />
+
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density"
@@ -24,5 +34,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".PlayerActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density"
+            android:exported="false" />
+        <activity
+            android:name=".AboutActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density"
+            android:exported="false" />
     </application>
 </manifest>

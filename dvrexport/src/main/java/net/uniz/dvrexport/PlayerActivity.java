@@ -1,0 +1,96 @@
+package net.uniz.dvrexport;
+
+import android.app.Activity;
+import android.graphics.Color;
+import android.media.MediaPlayer;
+import android.net.Uri;
+import android.os.Bundle;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.MediaController;
+import android.widget.TextView;
+import android.widget.Toast;
+import android.widget.VideoView;
+
+/**
+ * Встроенный проигрыватель: стримит ролик напрямую по его HTTP-ссылке с модуля регистратора,
+ * без предварительного скачивания. Отдельный экран, а не системный просмотрщик — на магнитоле
+ * системные интенты показа/шаринга не работают (бросает на домашний экран, см.
+ * docs/CONTEXT.md проекта phonedrop, раздел про файловый пикер).
+ */
+public class PlayerActivity extends Activity {
+    public static final String EXTRA_URL = "url";
+    public static final String EXTRA_NAME = "name";
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        String url = getIntent().getStringExtra(EXTRA_URL);
+        String name = getIntent().getStringExtra(EXTRA_NAME);
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.BLACK);
+        int pad = dp(12);
+        root.setPadding(pad, dp(24), pad, pad);
+
+        TextView title = new TextView(this);
+        title.setText(name != null ? name : "");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(13);
+        root.addView(title);
+
+        FrameLayout videoHolder = new FrameLayout(this);
+        final VideoView video = new VideoView(this);
+        videoHolder.addView(video, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(videoHolder, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        android.widget.Button close = new android.widget.Button(this);
+        close.setText("Закрыть");
+        close.setAllCaps(false);
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                finish();
+            }
+        });
+        root.addView(close, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        setContentView(root);
+
+        if (url == null || url.isEmpty()) {
+            Toast.makeText(this, "Нет ссылки на файл", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        MediaController controller = new MediaController(this);
+        controller.setAnchorView(video);
+        video.setMediaController(controller);
+        video.setVideoURI(Uri.parse(url));
+        video.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
+            @Override
+            public void onPrepared(MediaPlayer mp) {
+                video.start();
+            }
+        });
+        video.setOnErrorListener(new MediaPlayer.OnErrorListener() {
+            @Override
+            public boolean onError(MediaPlayer mp, int what, int extra) {
+                Toast.makeText(PlayerActivity.this,
+                        "Не удалось воспроизвести (what=" + what + ", extra=" + extra + ")",
+                        Toast.LENGTH_LONG).show();
+                return true;
+            }
+        });
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+}

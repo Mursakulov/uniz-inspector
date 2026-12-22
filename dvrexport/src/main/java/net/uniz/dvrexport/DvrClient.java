@@ -3,14 +3,14 @@ package net.uniz.dvrexport;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.HttpURLConnection;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
@@ -20,47 +20,36 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Minimal client for the dash-cam/DVR module's own HTTP+JSON protocol (цель A).
+ * Клиент HTTP+JSON API видеорегистратора (дешборда), целиком на голом {@link Socket}.
  * <p>
- * This is not guesswork: it mirrors the factory app com.chinatsp.dvrcamera's own code
- * (classes NetUtil / FileRequestBean / FileListBean / PushUtil), read by decompiling the
- * APK extracted from the head unit. The module runs a plain, unauthenticated HTTP server at
- * {@link #HOST} (reachable from the head unit itself over interface usb1; head unit's own
- * address on that link is 192.168.3.99, the module is 192.168.3.101). Listing is a POST with a
- * JSON body; every listed file's filePath/thumbnailPath are themselves already direct,
- * unauthenticated download URLs on the same host — the factory app downloads a file with
- * nothing more than {@code new URL(filePath).openConnection().getInputStream()}, which is
- * exactly what {@link #download} does below.
- * <p>
- * Not yet confirmed on real hardware: whether a third-party app's process can reach this host
- * the same way the factory app does, and whether the response fields below are complete for
- * every firmware variant. Both are meant to be settled by one in-car test, not more reading.
+ * Это не HttpURLConnection: тот метод подтверждённо не работает с этим сервером на реальной
+ * магнитоле (успешный statue:0, но всегда пустой data:[] — см. docs/CAR-FINDINGS.md, раздел K).
+ * Нынешний метод — тот же самый, что проверен в dvrtest 2026-12-22 (raw Socket, тело читается
+ * строго по Content-Length, без ожидания закрытия соединения сервером).
  */
 final class DvrClient {
-    static final String HOST = "http://192.168.3.101:7788";
-    private static final String GET_FILE_LIST_URL = HOST + "/getFileList";
-    private static final int STATUS_OK = 0;
+    static final String HOST = "192.168.3.101";
+    static final int JSON_PORT = 7788;
+    static final int FILE_PORT = 80;
+
     private static final int CONNECT_TIMEOUT_MS = 10000;
     private static final int READ_TIMEOUT_MS = 20000;
 
-    // FileRequestBean.dirType — recording category. There is no single "show everything" value on
-    // the wire; "all" means asking once per category and merging (see Dvr.allDirTypes()).
     static final int DIR_PHOTO = 0;
     static final int DIR_CYCLE = 1;       // обычная (кольцевая) запись
     static final int DIR_EMERGENCY = 2;   // по удару / SOS
     static final int DIR_DAS = 3;         // по срабатыванию ассистента водителя
     static final int DIR_CAM = 4;         // прочая запись с камер
 
-    // FileRequestBean.fileType — NOT a free choice per category. Confirmed by reading the factory
-    // app's own AlbumBrowerFragment.tabSwitch(): every video category (CYCLE/EMERGENCY/DAS/CAM)
-    // always sends fileType=FILE_TYPE_VIDEO, and only the Photo category (dirType=PHOTO) sends
-    // fileType=FILE_TYPE_PHOTO. FILE_TYPE_ALL is never sent by that screen at all — it exists in
-    // the bean but isn't a value the listing endpoint actually accepts. Sending it (as this file
-    // used to, for every category) got silently emptied for some dirTypes and an explicit
-    // statue=-1 failure for others (confirmed in-car, 2026-12-18) — not a reachability problem.
     private static final int FILE_TYPE_VIDEO = 0;
     private static final int FILE_TYPE_PHOTO = 2;
     static final int CHANNEL_ALL = 5;
+
+    // Подтверждено бисекцией 2026-12-22: pageSize<=134 работает, pageSize=137 и выше валит сервер
+    // в 500 Internal Server Error (см. docs/CAR-FINDINGS.md). Берём с запасом ниже порога и
+    // листаем через index, а не одним гигантским запросом.
+    private static final int PAGE_SIZE = 100;
+    private static final int MAX_PAGES = 50; // защитный потолок — 5000 файлов на категорию
 
     private DvrClient() {
     }
@@ -82,7 +71,6 @@ final class DvrClient {
         }
     }
 
-    /** All known categories, in the order worth checking (loop recording first — it is the biggest and most routine). */
     static int[] allDirTypes() {
         return new int[]{DIR_CYCLE, DIR_EMERGENCY, DIR_DAS, DIR_CAM, DIR_PHOTO};
     }
@@ -103,20 +91,21 @@ final class DvrClient {
         boolean ok;
         String error;
         int dirType;
-        int statue = -1;
         String message = "";
         int returnFileNum;
         int totalFileNum;
         final List<FileInfo> files = new ArrayList<>();
     }
 
-    // Factory AlbumBrowerFragment always queries with pageSize=30 (FileRequestBean's default) and
-    // never anything else for this screen — our earlier pageSize=200 was a protocol difference the
-    // factory app never actually exercises. Mirror it exactly and page through with index instead.
-    private static final int PAGE_SIZE = 30;
-    private static final int MAX_PAGES = 50; // safety cap — 1500 files per category is already a lot
+    /**
+     * EndDate = конец текущих суток (23:59:59), а НЕ "сейчас" и НЕ произвольно далёкое будущее —
+     * с "сейчас"/далёким будущим сервер молча отдаёт statue:0, data:[] (см. раздел Q находок).
+     */
+    private static String endOfToday() {
+        return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date()) + " 23:59:59";
+    }
 
-    /** Pages through getFileList (pageSize=30, like the factory app) until the server says no more. */
+    /** Листает getFileList (index=0,1,2…) пока сервер отдаёт полные страницы. */
     static ListResult getAllFiles(int dirType) {
         ListResult all = new ListResult();
         all.dirType = dirType;
@@ -125,27 +114,28 @@ final class DvrClient {
         for (int page = 0; page < MAX_PAGES; page++) {
             ListResult r = getFileList(dirType, index, PAGE_SIZE);
             if (!r.ok) {
-                return r; // surface the failure as-is (e.g. statue=-1 for ДАС)
+                if (page == 0) return r; // первая страница упала — отдаём ошибку как есть
+                break; // уже что-то собрали — не теряем это из-за сбоя на следующей странице
             }
             all.files.addAll(r.files);
             all.returnFileNum += r.returnFileNum;
             all.totalFileNum = r.totalFileNum;
             all.message = r.message;
-            if (r.returnFileNum < PAGE_SIZE) break; // last page
+            if (r.returnFileNum < PAGE_SIZE) break; // последняя страница
             index++;
         }
         return all;
     }
 
-    /** One blocking HTTP call — always run off the UI thread. */
+    /** Один блокирующий HTTP-вызов — всегда вне UI-потока. */
     static ListResult getFileList(int dirType, int index, int pageSize) {
         ListResult r = new ListResult();
         r.dirType = dirType;
         try {
             JSONObject req = new JSONObject();
             JSONObject dateScope = new JSONObject();
-            dateScope.put("StartDate", "1970-01-01 00:00:00");
-            dateScope.put("EndDate", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date()));
+            dateScope.put("StartDate", "1970-01-01 08:00:00");
+            dateScope.put("EndDate", endOfToday());
             req.put("dateScope", dateScope);
             req.put("index", index);
             req.put("pageSize", pageSize);
@@ -153,22 +143,16 @@ final class DvrClient {
             req.put("fileType", dirType == DIR_PHOTO ? FILE_TYPE_PHOTO : FILE_TYPE_VIDEO);
             req.put("channel", CHANNEL_ALL);
 
-            String body = postJson(GET_FILE_LIST_URL, req.toString());
+            String body = rawPost(HOST, JSON_PORT, "/getFileList", req.toString());
             JSONObject resp = new JSONObject(body);
-            r.statue = resp.optInt("statue", -1);
-            if (r.statue != STATUS_OK) {
-                r.ok = false;
-                r.error = "сервер вернул statue=" + r.statue + (resp.has("message") ? (", " + resp.optString("message")) : "");
-                return r;
-            }
             r.message = resp.optString("message", "");
             r.returnFileNum = resp.optInt("returnFileNum", 0);
             r.totalFileNum = resp.optInt("totalFileNum", 0);
-            JSONArray data = resp.optJSONArray("data");
-            if (data != null) {
-                for (int i = 0; i < data.length(); i++) {
-                    JSONObject entry = data.getJSONObject(i);
-                    JSONArray files = entry.optJSONArray("file");
+            JSONArray dates = resp.optJSONArray("data");
+            if (dates != null) {
+                for (int i = 0; i < dates.length(); i++) {
+                    JSONObject dateGroup = dates.getJSONObject(i);
+                    JSONArray files = dateGroup.optJSONArray("file");
                     if (files == null) continue;
                     for (int j = 0; j < files.length(); j++) {
                         JSONObject f = files.getJSONObject(j);
@@ -194,82 +178,194 @@ final class DvrClient {
         return r;
     }
 
-    private static String postJson(String url, String json) throws IOException {
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+    private static String rawPost(String host, int port, String path, String json) throws IOException {
+        byte[] body = json.getBytes(StandardCharsets.UTF_8);
+        Socket socket = new Socket();
         try {
-            c.setRequestMethod("POST");
-            c.setConnectTimeout(CONNECT_TIMEOUT_MS);
-            c.setReadTimeout(READ_TIMEOUT_MS);
-            c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-            c.setDoOutput(true);
-            byte[] b = json.getBytes(StandardCharsets.UTF_8);
-            c.setFixedLengthStreamingMode(b.length);
-            OutputStream os = c.getOutputStream();
-            try {
-                os.write(b);
-            } finally {
-                os.close();
+            socket.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
+            socket.setSoTimeout(READ_TIMEOUT_MS);
+
+            StringBuilder req = new StringBuilder();
+            req.append("POST ").append(path).append(" HTTP/1.1\r\n");
+            req.append("Host: ").append(host).append(':').append(port).append("\r\n");
+            req.append("Content-Type: application/json; charset=utf-8\r\n");
+            req.append("Content-Length: ").append(body.length).append("\r\n");
+            req.append("Connection: close\r\n");
+            req.append("\r\n");
+            OutputStream os = socket.getOutputStream();
+            os.write(req.toString().getBytes(StandardCharsets.US_ASCII));
+            os.write(body);
+            os.flush();
+
+            InputStream in = socket.getInputStream();
+            String headerText = readHeaders(in);
+            long contentLength = parseContentLength(headerText);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            if (contentLength >= 0) {
+                long remaining = contentLength;
+                while (remaining > 0) {
+                    int n = in.read(buf, 0, (int) Math.min(buf.length, remaining));
+                    if (n == -1) break;
+                    out.write(buf, 0, n);
+                    remaining -= n;
+                }
+            } else {
+                int n;
+                while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
             }
-            int code = c.getResponseCode();
-            InputStream in = (code >= 200 && code < 300) ? c.getInputStream() : c.getErrorStream();
-            if (in == null) throw new IOException("HTTP " + code + ", пустой ответ");
-            return readAll(in);
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
         } finally {
-            c.disconnect();
+            try {
+                socket.close();
+            } catch (IOException ignored) {
+            }
         }
     }
 
-    private static String readAll(InputStream in) throws IOException {
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        byte[] buf = new byte[8192];
-        int n;
-        while ((n = in.read(buf)) != -1) bos.write(buf, 0, n);
-        in.close();
-        return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+    private static String readHeaders(InputStream in) throws IOException {
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        int state = 0;
+        while (state < 4) {
+            int b = in.read();
+            if (b == -1) throw new IOException("сервер закрыл соединение до конца заголовков");
+            buf.write(b);
+            if ((state == 0 || state == 2) && b == '\r') state++;
+            else if ((state == 1 || state == 3) && b == '\n') state++;
+            else state = (b == '\r') ? 1 : 0;
+        }
+        return new String(buf.toByteArray(), StandardCharsets.ISO_8859_1);
+    }
+
+    private static long parseContentLength(String headerText) {
+        for (String line : headerText.split("\r\n")) {
+            int colon = line.indexOf(':');
+            if (colon > 0 && line.substring(0, colon).trim().equalsIgnoreCase("content-length")) {
+                try {
+                    return Long.parseLong(line.substring(colon + 1).trim());
+                } catch (NumberFormatException ignored) {
+                    return -1;
+                }
+            }
+        }
+        return -1;
     }
 
     interface Progress {
-        /** Called repeatedly on a background thread; return false to cancel the download. */
-        boolean onProgress(long written, long total);
+        void onProgress(long written, long total);
     }
 
-    /**
-     * Plain unauthenticated GET on file.filePath — exactly what com.chinatsp.dvrcamera's own
-     * PushUtil.startPush() does. Writes to a .part file first, then renames, so a cancelled or
-     * failed download never leaves a half-written file under the final name.
-     */
+    /** Качает содержимое URL целиком в память — для маленьких миниатюр (thumbnailPath). */
+    static byte[] fetchBytes(String urlStr) throws IOException {
+        URL u = new URL(urlStr.startsWith("http") ? urlStr : "http://" + HOST + ":" + FILE_PORT + urlStr);
+        String host = u.getHost();
+        int port = u.getPort() > 0 ? u.getPort() : FILE_PORT;
+        String path = u.getFile();
+
+        Socket socket = new Socket();
+        try {
+            socket.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
+            socket.setSoTimeout(READ_TIMEOUT_MS);
+
+            StringBuilder req = new StringBuilder();
+            req.append("GET ").append(path).append(" HTTP/1.1\r\n");
+            req.append("Host: ").append(host).append(':').append(port).append("\r\n");
+            req.append("Connection: close\r\n");
+            req.append("\r\n");
+            OutputStream os = socket.getOutputStream();
+            os.write(req.toString().getBytes(StandardCharsets.US_ASCII));
+            os.flush();
+
+            InputStream in = socket.getInputStream();
+            String headerText = readHeaders(in);
+            long contentLength = parseContentLength(headerText);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            if (contentLength >= 0) {
+                long remaining = contentLength;
+                while (remaining > 0) {
+                    int n = in.read(buf, 0, (int) Math.min(buf.length, remaining));
+                    if (n == -1) break;
+                    out.write(buf, 0, n);
+                    remaining -= n;
+                }
+            } else {
+                int n;
+                while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+            }
+            return out.toByteArray();
+        } finally {
+            try {
+                socket.close();
+            } catch (IOException ignored) {
+            }
+        }
+    }
+
+    /** Прямой GET по filePath (порт 80) — приложение сидит в той же сети, что и модуль. */
     static void download(FileInfo file, File dest, Progress progress) throws IOException {
         if (file.filePath == null || file.filePath.isEmpty()) throw new IOException("у файла нет filePath");
-        HttpURLConnection c = (HttpURLConnection) new URL(file.filePath).openConnection();
+        downloadGet(file.filePath, dest, progress);
+    }
+
+    static void downloadGet(String filePath, File dest, Progress progress) throws IOException {
+        URL u = new URL(filePath.startsWith("http") ? filePath : "http://" + HOST + ":" + FILE_PORT + filePath);
+        String host = u.getHost();
+        int port = u.getPort() > 0 ? u.getPort() : FILE_PORT;
+        String path = u.getFile();
+
+        Socket socket = new Socket();
         File tmp = new File(dest.getParentFile(), dest.getName() + ".part");
         try {
-            c.setConnectTimeout(CONNECT_TIMEOUT_MS);
-            c.setReadTimeout(READ_TIMEOUT_MS);
-            int code = c.getResponseCode();
-            if (code < 200 || code >= 300) throw new IOException("HTTP " + code + " от модуля регистратора");
-            long total = c.getContentLength() > 0 ? c.getContentLength() : file.fileSize;
-            InputStream in = new BufferedInputStream(c.getInputStream());
-            OutputStream out = new FileOutputStream(tmp);
+            socket.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
+            socket.setSoTimeout(READ_TIMEOUT_MS);
+
+            StringBuilder req = new StringBuilder();
+            req.append("GET ").append(path).append(" HTTP/1.1\r\n");
+            req.append("Host: ").append(host).append(':').append(port).append("\r\n");
+            req.append("Connection: close\r\n");
+            req.append("\r\n");
+            OutputStream os = socket.getOutputStream();
+            os.write(req.toString().getBytes(StandardCharsets.US_ASCII));
+            os.flush();
+
+            InputStream in = socket.getInputStream();
+            String headerText = readHeaders(in);
+            long contentLength = parseContentLength(headerText);
+
+            FileOutputStream out = new FileOutputStream(tmp);
+            byte[] buf = new byte[65536];
             long written = 0;
             try {
-                byte[] buf = new byte[65536];
-                int n;
-                while ((n = in.read(buf)) != -1) {
-                    out.write(buf, 0, n);
-                    written += n;
-                    if (progress != null && !progress.onProgress(written, total)) {
-                        throw new IOException("отменено");
+                if (contentLength >= 0) {
+                    long remaining = contentLength;
+                    while (remaining > 0) {
+                        int n = in.read(buf, 0, (int) Math.min(buf.length, remaining));
+                        if (n == -1) break;
+                        out.write(buf, 0, n);
+                        written += n;
+                        remaining -= n;
+                        if (progress != null) progress.onProgress(written, contentLength);
+                    }
+                } else {
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        out.write(buf, 0, n);
+                        written += n;
+                        if (progress != null) progress.onProgress(written, -1);
                     }
                 }
             } finally {
                 out.close();
-                in.close();
             }
             if (!tmp.renameTo(dest)) {
                 throw new IOException("скачано, но не удалось переименовать " + tmp.getName() + " -> " + dest.getName());
             }
         } finally {
-            c.disconnect();
+            try {
+                socket.close();
+            } catch (IOException ignored) {
+            }
             if (tmp.exists()) //noinspection ResultOfMethodCallIgnored
                 tmp.delete();
         }
