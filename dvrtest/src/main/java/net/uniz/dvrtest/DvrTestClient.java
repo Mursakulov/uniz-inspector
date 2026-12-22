@@ -38,6 +38,17 @@ import java.util.zip.GZIPInputStream;
 final class DvrTestClient {
     static final String HOST = "192.168.3.101";
     static final int JSON_PORT = 7788;
+
+    /**
+     * EndDate = конец текущих суток (23:59:59), а НЕ "сейчас" и НЕ произвольно далёкое будущее.
+     * Подтверждено в машине 2026-12-22: с EndDate="сейчас" (секундная точность) или далёким
+     * будущим (2099-...) сервер молча отдаёт statue:0, data:[] — валидный "успех", но пусто.
+     * С EndDate = конец сегодняшнего дня сервер вернул реальный список (returnFileNum:30).
+     * См. docs/CAR-FINDINGS.md, раздел Q.
+     */
+    static String endOfToday() {
+        return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date()) + " 23:59:59";
+    }
     static final int FILE_PORT = 80;
 
     private static final int CONNECT_TIMEOUT_MS = 10000;
@@ -94,7 +105,7 @@ final class DvrTestClient {
             JSONObject req = new JSONObject();
             JSONObject dateScope = new JSONObject();
             dateScope.put("StartDate", "1970-01-01 00:00:00");
-            dateScope.put("EndDate", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date()));
+            dateScope.put("EndDate", endOfToday());
             req.put("dateScope", dateScope);
             req.put("index", 0);
             req.put("pageSize", 30);
@@ -126,7 +137,7 @@ final class DvrTestClient {
             JSONObject req = new JSONObject();
             JSONObject dateScope = new JSONObject();
             dateScope.put("StartDate", "1970-01-01 00:00:00");
-            dateScope.put("EndDate", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date()));
+            dateScope.put("EndDate", endOfToday());
             req.put("dateScope", dateScope);
             req.put("index", 0);
             req.put("pageSize", 30);
@@ -218,7 +229,7 @@ final class DvrTestClient {
             JSONObject req = new JSONObject();
             JSONObject dateScope = new JSONObject();
             dateScope.put("StartDate", "1970-01-01 00:00:00");
-            dateScope.put("EndDate", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date()));
+            dateScope.put("EndDate", endOfToday());
             req.put("dateScope", dateScope);
             req.put("index", 0);
             req.put("pageSize", 30);
@@ -397,7 +408,7 @@ final class DvrTestClient {
             OutputStream os = socket.getOutputStream();
             InputStream in = socket.getInputStream();
 
-            String endDate = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
+            String endDate = endOfToday();
 
             JSONObject calReq = new JSONObject();
             JSONObject calDate = new JSONObject();
