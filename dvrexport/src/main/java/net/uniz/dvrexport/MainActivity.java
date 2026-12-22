@@ -84,6 +84,7 @@ public class MainActivity extends Activity {
     private int[] currentDirTypes;
     private List<DvrClient.FileInfo> lastFiles;
     private String lastErrors = "";
+    private int lastTotalReported = 0;
     private final Set<DvrClient.FileInfo> selected = new HashSet<>();
     private final Map<DvrClient.FileInfo, View> dotByFile = new HashMap<>();
     private final ExecutorService thumbPool = Executors.newFixedThreadPool(2);
@@ -94,6 +95,7 @@ public class MainActivity extends Activity {
         int[] dirTypes;
         List<DvrClient.FileInfo> files;
         String errors = "";
+        int totalReported;
         Set<DvrClient.FileInfo> selected;
         boolean selectionMode;
     }
@@ -104,6 +106,7 @@ public class MainActivity extends Activity {
         rs.dirTypes = currentDirTypes;
         rs.files = lastFiles;
         rs.errors = lastErrors;
+        rs.totalReported = lastTotalReported;
         rs.selected = new HashSet<>(selected);
         rs.selectionMode = selectionMode;
         return rs;
@@ -282,7 +285,7 @@ public class MainActivity extends Activity {
             selected.clear();
             if (rs.selected != null) selected.addAll(rs.selected);
             if (rs.files != null) {
-                showFiles(rs.files, rs.errors);
+                showFiles(rs.files, rs.errors, rs.totalReported);
                 updateSelectionUi();
             }
         } else {
@@ -449,6 +452,7 @@ public class MainActivity extends Activity {
         currentDirTypes = dirTypes;
         lastFiles = null;
         lastErrors = "";
+        lastTotalReported = 0;
         selected.clear();
         selectionMode = false;
         dotByFile.clear();
@@ -460,30 +464,48 @@ public class MainActivity extends Activity {
             public void run() {
                 final List<DvrClient.FileInfo> all = new ArrayList<>();
                 final StringBuilder errors = new StringBuilder();
+                // totalReported — то, что сам регистратор сообщает как общее число файлов в
+                // категории (поле totalFileNum в ответе getFileList), независимо от постраничной
+                // загрузки. Сверяем с all.size() после загрузки — расхождение означало бы, что
+                // пагинация (index/pageSize) что-то теряет или дублирует.
+                int totalReported = 0;
                 for (int dirType : dirTypes) {
                     DvrClient.ListResult r = DvrClient.getAllFiles(dirType);
                     if (r.ok) {
                         all.addAll(r.files);
+                        totalReported += r.totalFileNum;
                     } else {
                         errors.append(DvrClient.dirTypeName(dirType)).append(": ").append(r.error).append("\n");
                     }
                 }
+                final int totalReportedFinal = totalReported;
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
-                        showFiles(all, errors.toString());
+                        showFiles(all, errors.toString(), totalReportedFinal);
                     }
                 });
             }
         }).start();
     }
 
-    private void showFiles(List<DvrClient.FileInfo> files, String errors) {
+    private void showFiles(List<DvrClient.FileInfo> files, String errors, int totalReported) {
         contentColumn.removeAllViews();
         lastFiles = files;
         lastErrors = errors;
+        lastTotalReported = totalReported;
         StringBuilder st = new StringBuilder();
         st.append("Найдено файлов: ").append(files.size());
+        // Проверка пагинации "раз и навсегда": сверяем число реально загруженных файлов с тем,
+        // что сам регистратор заявляет как totalFileNum. Совпадает — пагинация точно не теряет и
+        // не дублирует файлы. Если расходится — видно сразу на экране, без похода в Termux.
+        if (totalReported > 0) {
+            if (totalReported == files.size()) {
+                st.append(" (сервер подтверждает: всего ").append(totalReported).append(" \u2713)");
+            } else {
+                st.append(" \u26A0 сервер сообщает другое число: ").append(totalReported);
+            }
+        }
         if (!errors.isEmpty()) st.append("\nОшибки:\n").append(errors);
         status.setText(st.toString());
         if (files.isEmpty()) return;
@@ -686,9 +708,7 @@ public class MainActivity extends Activity {
                                     startActivityForResult(new Intent(MainActivity.this, FolderPickerActivity.class),
                                             REQ_FOLDER_BATCH);
                                 } else {
-                                    android.widget.Toast.makeText(MainActivity.this,
-                                            "Отправка на телефон пока не реализована (см. техзадание)",
-                                            android.widget.Toast.LENGTH_LONG).show();
+                                    sendSelectedToPhone();
                                 }
                             }
                         })
@@ -746,6 +766,76 @@ public class MainActivity extends Activity {
                 });
             }
         }).start();
+    }
+
+    /**
+     * "Отправить на телефон": сначала скачиваем выбранные файлы с регистратора во временную
+     * папку кэша приложения (та же проверенная загрузка, что и "Сохранить", только в служебную
+     * папку, а не туда, куда укажет пользователь), затем поднимаем {@link SendToPhoneServer} и
+     * показываем QR — идея и механизм (QR + локальный HTTP-сервер по Wi-Fi) взяты из PhoneDrop,
+     * только наоборот: там телефон заливает файлы на магнитолу, здесь магнитола отдаёт файлы
+     * телефону.
+     */
+    private void sendSelectedToPhone() {
+        final List<DvrClient.FileInfo> toSend = new ArrayList<>(selected);
+        if (toSend.isEmpty()) return;
+        clearSelectionMode();
+        final File sendDir = new File(getCacheDir(), "send_to_phone");
+        deleteRecursive(sendDir);
+        //noinspection ResultOfMethodCallIgnored
+        sendDir.mkdirs();
+        status.setText("Подготовка к отправке: 0 из " + toSend.size());
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                int ok = 0;
+                final StringBuilder errors = new StringBuilder();
+                for (int i = 0; i < toSend.size(); i++) {
+                    final DvrClient.FileInfo f = toSend.get(i);
+                    final int idx = i + 1;
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            status.setText("Подготовка к отправке " + idx + " из " + toSend.size()
+                                    + ": " + f.fileName);
+                        }
+                    });
+                    try {
+                        DvrClient.download(f, uniqueName(sendDir, f.fileName), null);
+                        ok++;
+                    } catch (Throwable t) {
+                        errors.append(f.fileName).append(": ").append(t.getMessage()).append("\n");
+                    }
+                }
+                final int okFinal = ok;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (okFinal == 0) {
+                            status.setText("Не удалось подготовить файлы для отправки.\n" + errors);
+                            return;
+                        }
+                        String msg = "Готово: " + okFinal + " из " + toSend.size() + " подготовлено.";
+                        if (errors.length() > 0) msg += "\nОшибки:\n" + errors;
+                        status.setText(msg);
+                        Intent i = new Intent(MainActivity.this, SendToPhoneActivity.class);
+                        i.putExtra(SendToPhoneActivity.EXTRA_DIR, sendDir.getAbsolutePath());
+                        startActivity(i);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private static void deleteRecursive(File f) {
+        if (f.isDirectory()) {
+            File[] children = f.listFiles();
+            if (children != null) {
+                for (File c : children) deleteRecursive(c);
+            }
+        }
+        //noinspection ResultOfMethodCallIgnored
+        f.delete();
     }
 
     private static File uniqueName(File dir, String name) {

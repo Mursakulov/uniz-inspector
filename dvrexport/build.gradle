@@ -72,3 +72,8 @@ android {
         checkReleaseBuilds false
     }
 }
+
+dependencies {
+    // QR-код для "Отправить на телефон" — тот же пакет, что уже проверен в PhoneDrop.
+    implementation 'com.google.zxing:core:3.5.3'
+}

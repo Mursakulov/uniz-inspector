@@ -47,6 +47,10 @@
             android:configChanges="keyboardHidden|density"
             android:exported="false" />
         <activity
+            android:name=".SendToPhoneActivity"
+            android:configChanges="keyboardHidden|density"
+            android:exported="false" />
+        <activity
             android:name=".AboutActivity"
             android:configChanges="keyboardHidden|density"
             android:exported="false" />
