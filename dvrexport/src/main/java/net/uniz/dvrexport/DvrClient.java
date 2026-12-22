@@ -1,5 +1,8 @@
 package net.uniz.dvrexport;
 
+import android.content.Context;
+import android.content.SharedPreferences;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -28,9 +31,18 @@ import java.util.Locale;
  * строго по Content-Length, без ожидания закрытия соединения сервером).
  */
 final class DvrClient {
-    static final String HOST = "192.168.3.101";
-    static final int JSON_PORT = 7788;
-    static final int FILE_PORT = 80;
+    // Реальный адрес модуля регистратора на магнитоле — значение по умолчанию.
+    static final String DEFAULT_HOST = "192.168.3.101";
+    static final int DEFAULT_JSON_PORT = 7788;
+    static final int DEFAULT_FILE_PORT = 80;
+
+    // Не final — можно переключить на мок-сервер (тел./эмулятор) без пересборки APK,
+    // см. ServerSettingsActivity. filePath/thumbnailPath, которые отдаёт сервер, уже содержат
+    // свой полный адрес (http://...), так что этот HOST/порт влияют только на сам getFileList.
+    private static final String PREFS_NAME = "dvr_server";
+    static String HOST = DEFAULT_HOST;
+    static int JSON_PORT = DEFAULT_JSON_PORT;
+    static int FILE_PORT = DEFAULT_FILE_PORT;
 
     private static final int CONNECT_TIMEOUT_MS = 10000;
     private static final int READ_TIMEOUT_MS = 20000;
@@ -52,6 +64,26 @@ final class DvrClient {
     private static final int MAX_PAGES = 50; // защитный потолок — 5000 файлов на категорию
 
     private DvrClient() {
+    }
+
+    /** Вызывать один раз при старте приложения — подхватить сохранённый адрес сервера (если менялся). */
+    static void loadServerFromPrefs(Context ctx) {
+        SharedPreferences p = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        HOST = p.getString("host", DEFAULT_HOST);
+        JSON_PORT = p.getInt("jsonPort", DEFAULT_JSON_PORT);
+        FILE_PORT = p.getInt("filePort", DEFAULT_FILE_PORT);
+    }
+
+    static void setServer(Context ctx, String host, int jsonPort, int filePort) {
+        HOST = host;
+        JSON_PORT = jsonPort;
+        FILE_PORT = filePort;
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putString("host", host).putInt("jsonPort", jsonPort).putInt("filePort", filePort).apply();
+    }
+
+    static boolean isDefaultServer() {
+        return DEFAULT_HOST.equals(HOST) && JSON_PORT == DEFAULT_JSON_PORT && FILE_PORT == DEFAULT_FILE_PORT;
     }
 
     static String dirTypeName(int t) {

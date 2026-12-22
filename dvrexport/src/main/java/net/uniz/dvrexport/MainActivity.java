@@ -1,8 +1,10 @@
 package net.uniz.dvrexport;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
+import android.content.DialogInterface;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -19,6 +21,7 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.CompoundButton;
+import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -55,6 +58,7 @@ public class MainActivity extends Activity {
     private LinearLayout destRow;
     private LinearLayout fileList;
     private TextView status;
+    private TextView serverBanner;
     private Button batchButton;
     private File selectedDest;
     private final List<File> destinations = new ArrayList<>();
@@ -64,6 +68,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        DvrClient.loadServerFromPrefs(this);
         askStorage();
 
         LinearLayout root = new LinearLayout(this);
@@ -91,8 +96,25 @@ public class MainActivity extends Activity {
             }
         });
         titleRow.addView(aboutBtn);
+        Button serverBtn = new Button(this);
+        serverBtn.setText("⚙");
+        serverBtn.setAllCaps(false);
+        serverBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showServerDialog();
+            }
+        });
+        titleRow.addView(serverBtn);
         col.addView(titleRow, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        serverBanner = new TextView(this);
+        serverBanner.setTextSize(12);
+        serverBanner.setTextColor(Color.rgb(160, 90, 0));
+        serverBanner.setPadding(0, dp(2), 0, 0);
+        col.addView(serverBanner);
+        updateServerBanner();
 
         LinearLayout categories = new LinearLayout(this);
         categories.setOrientation(LinearLayout.VERTICAL);
@@ -142,8 +164,7 @@ public class MainActivity extends Activity {
         status = new TextView(this);
         status.setTextSize(14);
         status.setPadding(0, dp(8), 0, 0);
-        status.setText("Выберите категорию выше, чтобы получить список файлов с модуля регистратора ("
-                + DvrClient.HOST + ").");
+        status.setText("Выберите категорию выше, чтобы получить список файлов.");
         col.addView(status);
 
         fileList = new LinearLayout(this);
@@ -291,13 +312,92 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ---------------------------------------------------------------- тестовый сервер
+
+    /** Показывается только когда адрес сервера не стандартный (т.е. мы тестируем, не в машине). */
+    private void updateServerBanner() {
+        if (DvrClient.isDefaultServer()) {
+            serverBanner.setVisibility(View.GONE);
+        } else {
+            serverBanner.setVisibility(View.VISIBLE);
+            serverBanner.setText("Тестовый сервер: " + DvrClient.HOST + ":" + DvrClient.JSON_PORT
+                    + " (не магнитола — нажмите \u2699 и \u00abСбросить\u00bb перед поездкой)");
+        }
+    }
+
+    private void showServerDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(16);
+        box.setPadding(pad, pad, pad, pad);
+
+        final EditText hostField = new EditText(this);
+        hostField.setHint("host, напр. 10.0.2.2 для эмулятора");
+        hostField.setText(DvrClient.HOST);
+        box.addView(hostField);
+
+        final EditText jsonPortField = new EditText(this);
+        jsonPortField.setHint("порт getFileList (обычно 7788)");
+        jsonPortField.setText(String.valueOf(DvrClient.JSON_PORT));
+        jsonPortField.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        box.addView(jsonPortField);
+
+        final EditText filePortField = new EditText(this);
+        filePortField.setHint("запасной порт файлов (обычно 80)");
+        filePortField.setText(String.valueOf(DvrClient.FILE_PORT));
+        filePortField.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        box.addView(filePortField);
+
+        TextView hint = new TextView(this);
+        hint.setTextSize(12);
+        hint.setTextColor(Color.DKGRAY);
+        hint.setText("Для теста без машины: мок-сервер (tools/mock_dvr_server.py) на этом же "
+                + "телефоне через Termux — host=127.0.0.1, или на ПК с эмулятором — host=10.0.2.2.");
+        hint.setPadding(0, dp(8), 0, 0);
+        box.addView(hint);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Сервер регистратора")
+                .setView(box)
+                .setPositiveButton("Применить", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        String host = hostField.getText().toString().trim();
+                        int jsonPort = parseIntOr(jsonPortField.getText().toString(), DvrClient.DEFAULT_JSON_PORT);
+                        int filePort = parseIntOr(filePortField.getText().toString(), DvrClient.DEFAULT_FILE_PORT);
+                        if (!host.isEmpty()) {
+                            DvrClient.setServer(MainActivity.this, host, jsonPort, filePort);
+                            updateServerBanner();
+                        }
+                    }
+                })
+                .setNeutralButton("Сбросить (магнитола)", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        DvrClient.setServer(MainActivity.this, DvrClient.DEFAULT_HOST,
+                                DvrClient.DEFAULT_JSON_PORT, DvrClient.DEFAULT_FILE_PORT);
+                        updateServerBanner();
+                    }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    private static int parseIntOr(String s, int fallback) {
+        try {
+            return Integer.parseInt(s.trim());
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+
     // ---------------------------------------------------------------- listing
 
     private void load(final int[] dirTypes) {
         selected.clear();
         updateBatchButtonText();
         fileList.removeAllViews();
-        status.setText("Запрашиваю список у " + DvrClient.HOST + "...");
+        status.setText("Получение списка файлов, подождите...");
         new Thread(new Runnable() {
             @Override
             public void run() {
