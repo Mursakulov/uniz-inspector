@@ -56,16 +56,58 @@ public class MainActivity extends Activity {
     private static final String PASXALKA_RU = About.NOTE_RU;
     private static final String PASXALKA_AZ = About.NOTE_AZ;
 
-    private GridLayout grid;
+    // DVR пишет createTime в списке файлов как честный UTC-эпох (подтверждено декомпиляцией —
+    // см. docs/CAR-FINDINGS.md: "в списке время по UTC, в имени файла местное (+4ч)"), поэтому
+    // накладываемое на превьюшку время и заголовки дат форматируем ЯВНО в часовом поясе Баку,
+    // а не полагаемся на системный часовой пояс устройства (на магнитоле он может быть выставлен
+    // неверно — это как раз и объясняло то расхождение в 4 часа у заводского приложения).
+    private static final java.util.TimeZone LOCAL_TZ = java.util.TimeZone.getTimeZone("Asia/Baku");
+    private static final java.text.SimpleDateFormat TIME_FMT =
+            new java.text.SimpleDateFormat("HH:mm:ss", Locale.getDefault());
+    private static final java.text.SimpleDateFormat DATE_HEADER_FMT =
+            new java.text.SimpleDateFormat("d MMMM", new Locale("ru"));
+    private static final java.text.SimpleDateFormat DAY_KEY_FMT =
+            new java.text.SimpleDateFormat("yyyyMMdd", Locale.US);
+    static {
+        TIME_FMT.setTimeZone(LOCAL_TZ);
+        DATE_HEADER_FMT.setTimeZone(LOCAL_TZ);
+        DAY_KEY_FMT.setTimeZone(LOCAL_TZ);
+    }
+
+    private LinearLayout contentColumn;
+    private ScrollView scroll;
     private TextView status;
     private TextView serverBanner;
     private LinearLayout selectionBar;
     private TextView selectionCountText;
     private boolean selectionMode = false;
+    private int[] currentDirTypes;
+    private List<DvrClient.FileInfo> lastFiles;
+    private String lastErrors = "";
     private final Set<DvrClient.FileInfo> selected = new HashSet<>();
     private final Map<DvrClient.FileInfo, View> dotByFile = new HashMap<>();
     private final ExecutorService thumbPool = Executors.newFixedThreadPool(2);
     private int columnCount = 4;
+
+    /** Переживает пересоздание Activity при повороте экрана (см. onRetainNonConfigurationInstance). */
+    private static final class RetainedState {
+        int[] dirTypes;
+        List<DvrClient.FileInfo> files;
+        String errors = "";
+        Set<DvrClient.FileInfo> selected;
+        boolean selectionMode;
+    }
+
+    @Override
+    public Object onRetainNonConfigurationInstance() {
+        RetainedState rs = new RetainedState();
+        rs.dirTypes = currentDirTypes;
+        rs.files = lastFiles;
+        rs.errors = lastErrors;
+        rs.selected = new HashSet<>(selected);
+        rs.selectionMode = selectionMode;
+        return rs;
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -212,10 +254,13 @@ public class MainActivity extends Activity {
 
         rightCol.addView(selectionBar);
 
-        grid = new GridLayout(this);
-        grid.setColumnCount(columnCount);
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(grid, new ScrollView.LayoutParams(
+        // Вместо одной сплошной сетки — вертикальная колонка, куда showFiles() вставляет для
+        // каждой календарной даты (по часовому поясу Баку) заголовок "20 декабря" и под ним
+        // отдельную GridLayout-плитку с роликами этого дня — как в заводском приложении.
+        contentColumn = new LinearLayout(this);
+        contentColumn.setOrientation(LinearLayout.VERTICAL);
+        scroll = new ScrollView(this);
+        scroll.addView(contentColumn, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
@@ -225,6 +270,26 @@ public class MainActivity extends Activity {
         root.addView(rightCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.73f));
 
         setContentView(root);
+
+        Object retained = getLastNonConfigurationInstance();
+        if (retained instanceof RetainedState) {
+            // Поворот экрана: Activity пересоздаётся (нужно для пересчёта columnCount под новую
+            // ширину), но содержимое открытой папки раньше терялось — восстанавливаем его здесь,
+            // а не заново показываем заглушку "выберите категорию слева".
+            RetainedState rs = (RetainedState) retained;
+            currentDirTypes = rs.dirTypes;
+            selectionMode = rs.selectionMode;
+            selected.clear();
+            if (rs.selected != null) selected.addAll(rs.selected);
+            if (rs.files != null) {
+                showFiles(rs.files, rs.errors);
+                updateSelectionUi();
+            }
+        } else {
+            // Автооткрытие: по умолчанию сразу показываем "Обычная запись" (основные ролики),
+            // остальные категории — по желанию пользователя, кнопками слева.
+            load(new int[]{DvrClient.DIR_CYCLE});
+        }
     }
 
     @Override
@@ -381,11 +446,14 @@ public class MainActivity extends Activity {
     // ---------------------------------------------------------------- listing
 
     private void load(final int[] dirTypes) {
+        currentDirTypes = dirTypes;
+        lastFiles = null;
+        lastErrors = "";
         selected.clear();
         selectionMode = false;
         dotByFile.clear();
         updateSelectionBar();
-        grid.removeAllViews();
+        contentColumn.removeAllViews();
         status.setText("Получение списка файлов, подождите...");
         new Thread(new Runnable() {
             @Override
@@ -411,7 +479,9 @@ public class MainActivity extends Activity {
     }
 
     private void showFiles(List<DvrClient.FileInfo> files, String errors) {
-        grid.removeAllViews();
+        contentColumn.removeAllViews();
+        lastFiles = files;
+        lastErrors = errors;
         StringBuilder st = new StringBuilder();
         st.append("Найдено файлов: ").append(files.size());
         if (!errors.isEmpty()) st.append("\nОшибки:\n").append(errors);
@@ -424,8 +494,34 @@ public class MainActivity extends Activity {
                 return Long.compare(b.createTime, a.createTime);
             }
         });
+
+        // Разбиваем по календарным дням (в часовом поясе Баку, не UTC и не системном TZ
+        // устройства) — как в заводском приложении: заголовок "20 декабря", под ним плитка
+        // роликов этого дня, затем "21 декабря" и т.д.
+        String currentDayKey = null;
+        GridLayout dayGrid = null;
         for (final DvrClient.FileInfo f : files) {
-            grid.addView(tile(f));
+            String dayKey = f.createTime > 0 ? DAY_KEY_FMT.format(new Date(f.createTime)) : "?";
+            if (!dayKey.equals(currentDayKey)) {
+                currentDayKey = dayKey;
+
+                TextView header = new TextView(this);
+                header.setText(f.createTime > 0
+                        ? DATE_HEADER_FMT.format(new Date(f.createTime)) : "Дата неизвестна");
+                header.setTextSize(15);
+                header.setTypeface(null, android.graphics.Typeface.BOLD);
+                header.setTextColor(Color.rgb(60, 60, 60));
+                LinearLayout.LayoutParams headerLp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                headerLp.topMargin = dp(12);
+                headerLp.bottomMargin = dp(4);
+                contentColumn.addView(header, headerLp);
+
+                dayGrid = new GridLayout(this);
+                dayGrid.setColumnCount(columnCount);
+                contentColumn.addView(dayGrid);
+            }
+            dayGrid.addView(tile(f));
         }
     }
 
@@ -445,9 +541,7 @@ public class MainActivity extends Activity {
         final CircleThumbView thumb = new CircleThumbView(this);
         LinearLayout.LayoutParams thumbLp = new LinearLayout.LayoutParams(thumbSize, thumbSize);
         thumb.setLayoutParams(thumbLp);
-        String when = f.createTime > 0
-                ? android.text.format.DateFormat.format("HH:mm:ss", new Date(f.createTime)).toString()
-                : "";
+        String when = f.createTime > 0 ? TIME_FMT.format(new Date(f.createTime)) : "";
         thumb.setTimeText(when);
         col.addView(thumb);
         loadThumbnail(f.thumbnailPath, thumb);
