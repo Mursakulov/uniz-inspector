@@ -5,11 +5,16 @@ import android.graphics.Color;
 import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.MediaController;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.widget.VideoView;
@@ -19,10 +24,59 @@ import android.widget.VideoView;
  * без предварительного скачивания. Отдельный экран, а не системный просмотрщик — на магнитоле
  * системные интенты показа/шаринга не работают (бросает на домашний экран, см.
  * docs/CONTEXT.md проекта phonedrop, раздел про файловый пикер).
+ *
+ * Свои элементы управления (кнопка play/pause + полоса перемотки) вместо системного
+ * android.widget.MediaController — найдено и исправлено 2026-12-23: MediaController показывает
+ * свою панель через ОТДЕЛЬНОЕ всплывающее окно (PopupWindow). Два предыдущих фикса жеста "назад"
+ * (onBackPressed(), затем dispatchKeyEvent() на Activity) не помогли до конца — Ceyhun обнаружил,
+ * что пока эта панель видна, жест "назад" (именно жест, не кнопка/клавиша) не делает вообще
+ * ничего, и срабатывает только после того как панель сама скрывается по таймауту: жестовая
+ * навигация на части устройств адресуется окну, которое сейчас в фокусе, а не обязательно нашей
+ * Activity — и этим окном оказывается всплывающая панель MediaController. Патчить закрытый
+ * системный виджет через рефлексию по приватным полям ненадёжно и может сломаться на любой
+ * прошивке. Вместо этого панель управления написана с нуля как обычные дочерние вью в НАШЕМ ЖЕ
+ * окне (FrameLayout поверх VideoView) — тогда перехватывать "назад" просто нечему, кроме самой
+ * Activity, и оба обработчика ниже (onBackPressed/dispatchKeyEvent) гарантированно работают.
  */
 public class PlayerActivity extends Activity {
     public static final String EXTRA_URL = "url";
     public static final String EXTRA_NAME = "name";
+
+    private static final int HIDE_DELAY_MS = 3000;
+    private static final int PROGRESS_TICK_MS = 500;
+
+    private VideoView video;
+    private LinearLayout controlsBar;
+    private Button playPauseBtn;
+    private SeekBar seekBar;
+    private TextView timeText;
+    private boolean userIsSeeking = false;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+
+    private final Runnable hideControlsTask = new Runnable() {
+        @Override
+        public void run() {
+            if (safeIsPlaying()) {
+                controlsBar.setVisibility(View.GONE);
+            }
+        }
+    };
+
+    private final Runnable progressTick = new Runnable() {
+        @Override
+        public void run() {
+            if (!userIsSeeking) {
+                try {
+                    int pos = video.getCurrentPosition();
+                    seekBar.setProgress(pos);
+                    timeText.setText(fmtTime(pos) + " / " + fmtTime(seekBar.getMax()));
+                } catch (Exception ignored) {
+                    // VideoView иногда бросает между release()/повторным start() — не критично
+                }
+            }
+            handler.postDelayed(this, PROGRESS_TICK_MS);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -36,7 +90,7 @@ public class PlayerActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.BLACK);
-        root.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        root.setGravity(Gravity.CENTER_HORIZONTAL);
         int pad = dp(12);
         root.setPadding(pad, pad, pad, pad);
 
@@ -48,7 +102,7 @@ public class PlayerActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         FrameLayout videoHolder = new FrameLayout(this);
-        final VideoView video = new VideoView(this);
+        video = new VideoView(this);
         // MATCH_PARENT — даём VideoView максимум места для вписывания по пропорциям ролика
         // (сам он всё равно ужмётся под реальное соотношение сторон кадра, не растянется).
         // Gravity.CENTER — а уже этот (ужатый) итоговый размер центрируется в холдере, а не
@@ -57,11 +111,84 @@ public class PlayerActivity extends Activity {
         // нативному размеру ролика, а не по максимально доступному месту (кадр станет крошечным).
         videoHolder.addView(video, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
-                android.view.Gravity.CENTER));
+                Gravity.CENTER));
+
+        controlsBar = new LinearLayout(this);
+        controlsBar.setOrientation(LinearLayout.HORIZONTAL);
+        controlsBar.setGravity(Gravity.CENTER_VERTICAL);
+        controlsBar.setBackgroundColor(Color.argb(170, 0, 0, 0));
+        int cbPad = dp(8);
+        controlsBar.setPadding(cbPad, cbPad, cbPad, cbPad);
+        controlsBar.setVisibility(View.GONE); // появится после onPrepared()
+
+        playPauseBtn = new Button(this);
+        playPauseBtn.setText("⏸");
+        playPauseBtn.setAllCaps(false);
+        playPauseBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                togglePlayPause();
+                showControls();
+            }
+        });
+        controlsBar.addView(playPauseBtn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        seekBar = new SeekBar(this);
+        seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
+                if (fromUser) {
+                    timeText.setText(fmtTime(progress) + " / " + fmtTime(sb.getMax()));
+                }
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar sb) {
+                userIsSeeking = true;
+                showControls();
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar sb) {
+                userIsSeeking = false;
+                video.seekTo(sb.getProgress());
+                showControls();
+            }
+        });
+        controlsBar.addView(seekBar, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        timeText = new TextView(this);
+        timeText.setTextColor(Color.WHITE);
+        timeText.setTextSize(11);
+        timeText.setText("0:00 / 0:00");
+        int ttPad = dp(6);
+        timeText.setPadding(ttPad, 0, 0, 0);
+        controlsBar.addView(timeText, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        videoHolder.addView(controlsBar, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM));
+
+        // Тап по видео — показать/спрятать панель (как в большинстве плееров).
+        video.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (controlsBar.getVisibility() == View.VISIBLE) {
+                    controlsBar.setVisibility(View.GONE);
+                    handler.removeCallbacks(hideControlsTask);
+                } else {
+                    showControls();
+                }
+            }
+        });
+
         root.addView(videoHolder, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        android.widget.Button close = new android.widget.Button(this);
+        Button close = new Button(this);
         close.setText("Закрыть");
         close.setAllCaps(false);
         close.setOnClickListener(new View.OnClickListener() {
@@ -81,14 +208,23 @@ public class PlayerActivity extends Activity {
             return;
         }
 
-        MediaController controller = new MediaController(this);
-        controller.setAnchorView(video);
-        video.setMediaController(controller);
         video.setVideoURI(Uri.parse(url));
         video.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
             @Override
             public void onPrepared(MediaPlayer mp) {
+                seekBar.setMax(video.getDuration());
                 video.start();
+                playPauseBtn.setText("⏸");
+                handler.post(progressTick);
+                showControls();
+            }
+        });
+        video.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+            @Override
+            public void onCompletion(MediaPlayer mp) {
+                playPauseBtn.setText("▶");
+                handler.removeCallbacks(hideControlsTask);
+                controlsBar.setVisibility(View.VISIBLE);
             }
         });
         video.setOnErrorListener(new MediaPlayer.OnErrorListener() {
@@ -102,23 +238,59 @@ public class PlayerActivity extends Activity {
         });
     }
 
+    private void togglePlayPause() {
+        if (safeIsPlaying()) {
+            video.pause();
+            playPauseBtn.setText("▶");
+        } else {
+            video.start();
+            playPauseBtn.setText("⏸");
+        }
+    }
+
+    private boolean safeIsPlaying() {
+        try {
+            return video.isPlaying();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void showControls() {
+        controlsBar.setVisibility(View.VISIBLE);
+        handler.removeCallbacks(hideControlsTask);
+        handler.postDelayed(hideControlsTask, HIDE_DELAY_MS);
+    }
+
+    private static String fmtTime(int ms) {
+        int totalSec = Math.max(0, ms) / 1000;
+        int m = totalSec / 60;
+        int s = totalSec % 60;
+        return m + ":" + (s < 10 ? "0" : "") + s;
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        handler.removeCallbacks(progressTick);
+        handler.removeCallbacks(hideControlsTask);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        handler.post(progressTick);
+    }
+
     @Override
     public void onBackPressed() {
         finish();
     }
 
     @Override
-    public boolean dispatchKeyEvent(android.view.KeyEvent event) {
-        // onBackPressed() сам по себе не помогал: MediaController — отдельная вью, которая
-        // перехватывает клавишу "назад" ещё ДО того, как она доходит до Activity.onBackPressed()
-        // (стандартный порядок у Android: Activity.dispatchKeyEvent сначала отдаёт событие во
-        // всю иерархию вью через window.superDispatchKeyEvent — и только если никто его не
-        // "съел", событие доходит до onBackPressed()). Поэтому первое нажатие "назад"
-        // MediaController тихо забирал себе (прятал свою панель управления), и Activity об этом
-        // даже не узнавала — отсюда "срабатывает со второго-третьего раза". Перехватываем
-        // клавишу здесь, раньше иерархии вью, и сразу выходим — так же, как кнопка "Закрыть".
-        if (event.getKeyCode() == android.view.KeyEvent.KEYCODE_BACK
-                && event.getAction() == android.view.KeyEvent.ACTION_UP) {
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK
+                && event.getAction() == KeyEvent.ACTION_UP) {
             finish();
             return true;
         }

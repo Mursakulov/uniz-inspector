@@ -253,9 +253,9 @@ public class MainActivity extends Activity {
 
         Button saveSelectedBtn = new Button(this);
         saveSelectedBtn.setAllCaps(false);
-        saveSelectedBtn.setText("Сохранить");
-        saveSelectedBtn.setTextSize(13);
-        saveSelectedBtn.setPadding(dp(14), 0, dp(14), 0);
+        saveSelectedBtn.setText("Сохранить/отправить");
+        saveSelectedBtn.setTextSize(12);
+        saveSelectedBtn.setPadding(dp(10), 0, dp(10), 0);
         saveSelectedBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -720,7 +720,7 @@ public class MainActivity extends Activity {
     /** Диалог с двумя вариантами — свой мини-проводник по папкам, или "Отправить на телефон". */
     private void offerSaveChoice(final boolean single) {
         new AlertDialog.Builder(this)
-                .setTitle("Сохранить")
+                .setTitle("Сохранить/отправить")
                 .setItems(new CharSequence[]{"\uD83D\uDCC1 Выбрать папку", "\uD83D\uDCF1 Отправить на телефон"},
                         new DialogInterface.OnClickListener() {
                             @Override
