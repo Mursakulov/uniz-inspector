@@ -47,11 +47,17 @@ final class DvrClient {
     private static final int CONNECT_TIMEOUT_MS = 10000;
     private static final int READ_TIMEOUT_MS = 20000;
 
+    // Подтверждено фото экрана заводского приложения 2026-12-22: в штатном интерфейсе реально
+    // существует ровно три вкладки — 循环视频 (циклическая), 紧急视频 (экстренная), 图片 (фото).
+    // DIR_DAS/DIR_CAM ниже — были моей собственной догадкой по шаблону "0,1,2,3,4 подряд" и
+    // обрывку "NOR/EVT/PHO/ADS" из более ранних находок, НЕ подтверждены декомпиляцией и не
+    // существуют как отдельная папка на экране — оставлены в коде закомментированными для
+    // памяти, но из allDirTypes() убраны, кнопок для них в приложении больше нет.
     static final int DIR_PHOTO = 0;
-    static final int DIR_CYCLE = 1;       // обычная (кольцевая) запись
-    static final int DIR_EMERGENCY = 2;   // по удару / SOS
-    static final int DIR_DAS = 3;         // по срабатыванию ассистента водителя
-    static final int DIR_CAM = 4;         // прочая запись с камер
+    static final int DIR_CYCLE = 1;       // обычная (кольцевая) запись — 循环视频, dirType=1 подтверждён декомпиляцией
+    static final int DIR_EMERGENCY = 2;   // экстренная — 紧急视频, реально существует на экране, но номер dirType=2 не подтверждён декомпиляцией
+    // static final int DIR_DAS = 3;      // не существует как отдельная папка — убрано 2026-12-22
+    // static final int DIR_CAM = 4;      // не существует как отдельная папка — убрано 2026-12-22
 
     private static final int FILE_TYPE_VIDEO = 0;
     private static final int FILE_TYPE_PHOTO = 2;
@@ -94,17 +100,13 @@ final class DvrClient {
                 return "Обычная запись";
             case DIR_EMERGENCY:
                 return "Экстренная (удар/SOS)";
-            case DIR_DAS:
-                return "ДАС (ассистент водителя)";
-            case DIR_CAM:
-                return "Камера";
             default:
                 return "тип " + t;
         }
     }
 
     static int[] allDirTypes() {
-        return new int[]{DIR_CYCLE, DIR_EMERGENCY, DIR_DAS, DIR_CAM, DIR_PHOTO};
+        return new int[]{DIR_CYCLE, DIR_EMERGENCY, DIR_PHOTO};
     }
 
     static final class FileInfo {
