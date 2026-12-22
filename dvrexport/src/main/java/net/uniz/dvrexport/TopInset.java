@@ -26,6 +26,17 @@ import android.view.View;
  * Y-позиции окна на экране (`getLocationOnScreen`) ПОСЛЕ отрисовки — добавляется ровно
  * недостающая величина, и только если окно действительно перекрыто баром. Эта проверка была
  * потеряна при переносе в dvrexport — теперь перенесена обратно.
+ *
+ * ВТОРАЯ НАХОДКА (2026-12-23, по диагностике с реального телефона Ceyhun): на его HyperOS
+ * `loc.y` и так был 0 (окно рисуется под баром, как на магнитоле) — значит первая правка выше
+ * тут ничего не меняла, "огромный" отступ был не из-за неё. Реальная причина — ниже: отступ под
+ * статус-бар (`added`) и обычный дизайнерский отступ экрана (`basePad`, тот что был у вью ДО
+ * вызова apply()) СКЛАДЫВАЛИСЬ, хотя решают одну и ту же задачу "не рисовать контент слишком
+ * близко к верху". На замере: sys=104px(~40dp, у этого телефона статус-бар крупный из-за
+ * выреза камеры) → target=146px → added=146px (т.к. loc.y=0) → итог = basePad(26px) + 146px =
+ * 172px(~65.6dp) — почти вдвое больше самого статус-бара. Исправлено: берём БОЛЬШИЙ из двух
+ * отступов (`Math.max`), а не их сумму — итог = max(26,146) = 146px(~55.6dp), статус-бар плюс
+ * наш воздух, без двойного наложения с обычным отступом экрана.
  */
 final class TopInset {
 
@@ -79,12 +90,16 @@ final class TopInset {
                 int covered = Math.max(0, sys - loc[1]);
                 int target = Math.max(sys + air, FLOOR_PX);
                 int added = covered > 0 ? Math.max(0, target - loc[1]) : 0;
+                // Не basePad + added (раньше складывали — см. "ВТОРАЯ НАХОДКА" выше), а
+                // больший из двух: оба — это просто "сколько отступить от верха", не два разных
+                // отступа, которые нужно оба сохранить одновременно.
+                int finalPad = Math.max(basePad, added);
                 last = "sys=" + sys + "px air=" + air + "px floor=" + FLOOR_PX
                         + "px target=" + target + "px loc.y=" + loc[1] + "px basePad="
-                        + basePad + "px added=" + added + "px итог=" + (basePad + added) + "px";
+                        + basePad + "px added=" + added + "px итог=" + finalPad + "px";
                 android.util.Log.i("TopInset", last);
-                if (added > 0) {
-                    root.setPadding(root.getPaddingLeft(), basePad + added,
+                if (finalPad != basePad) {
+                    root.setPadding(root.getPaddingLeft(), finalPad,
                             root.getPaddingRight(), root.getPaddingBottom());
                 }
             }
