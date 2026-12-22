@@ -49,10 +49,14 @@ public class PlayerActivity extends Activity {
 
         FrameLayout videoHolder = new FrameLayout(this);
         final VideoView video = new VideoView(this);
-        // Gravity.CENTER — ролик не растягивается на всю ширину холдера (сохраняет
-        // пропорции сам VideoView), поэтому без этого он прижимался к левому верхнему углу.
+        // MATCH_PARENT — даём VideoView максимум места для вписывания по пропорциям ролика
+        // (сам он всё равно ужмётся под реальное соотношение сторон кадра, не растянется).
+        // Gravity.CENTER — а уже этот (ужатый) итоговый размер центрируется в холдере, а не
+        // прижимается в левый верхний угол (поведение FrameLayout по умолчанию).
+        // ВАЖНО: WRAP_CONTENT здесь не годится — тогда VideoView меряет себя по минимальному/
+        // нативному размеру ролика, а не по максимально доступному месту (кадр станет крошечным).
         videoHolder.addView(video, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
                 android.view.Gravity.CENTER));
         root.addView(videoHolder, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
