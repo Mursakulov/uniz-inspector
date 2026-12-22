@@ -38,7 +38,7 @@ public class PlayerActivity extends Activity {
         root.setBackgroundColor(Color.BLACK);
         root.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
         int pad = dp(12);
-        root.setPadding(pad, TopInset.topPaddingPx(this), pad, pad);
+        root.setPadding(pad, pad, pad, pad);
 
         TextView title = new TextView(this);
         title.setText(name != null ? name : "");
@@ -74,6 +74,7 @@ public class PlayerActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         setContentView(root);
+        TopInset.apply(root);
 
         if (url == null || url.isEmpty()) {
             Toast.makeText(this, "Нет ссылки на файл", Toast.LENGTH_LONG).show();
@@ -99,6 +100,15 @@ public class PlayerActivity extends Activity {
                 return true;
             }
         });
+    }
+
+    @Override
+    public void onBackPressed() {
+        // MediaController перехватывает первый "назад" на себя (прячет свою панель управления,
+        // не закрывая экран) — поэтому жест срабатывал только со второго-третьего раза. Делаем
+        // "назад" равнозначным кнопке "Закрыть": всегда выходим сразу, возвращая туда, откуда
+        // запустили воспроизведение (в список файлов той же папки).
+        finish();
     }
 
     private int dp(int v) {

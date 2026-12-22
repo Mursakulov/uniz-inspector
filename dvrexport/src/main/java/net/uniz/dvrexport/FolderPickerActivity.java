@@ -51,7 +51,7 @@ public class FolderPickerActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(12);
-        root.setPadding(pad, TopInset.topPaddingPx(this), pad, pad);
+        root.setPadding(pad, pad, pad, pad);
 
         TextView title = new TextView(this);
         title.setText("Куда сохранить?");
@@ -107,6 +107,7 @@ public class FolderPickerActivity extends Activity {
         root.addView(buttons);
 
         setContentView(root);
+        TopInset.apply(root);
 
         buildRoots();
         showRootList();

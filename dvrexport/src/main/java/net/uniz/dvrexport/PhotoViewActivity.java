@@ -36,7 +36,7 @@ public class PhotoViewActivity extends Activity {
         root.setBackgroundColor(Color.BLACK);
         root.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
         int pad = dp(12);
-        root.setPadding(pad, TopInset.topPaddingPx(this), pad, pad);
+        root.setPadding(pad, pad, pad, pad);
 
         TextView title = new TextView(this);
         title.setText(name != null ? name : "");
@@ -65,6 +65,7 @@ public class PhotoViewActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         setContentView(root);
+        TopInset.apply(root);
 
         if (url == null || url.isEmpty()) {
             Toast.makeText(this, "Нет ссылки на файл", Toast.LENGTH_LONG).show();

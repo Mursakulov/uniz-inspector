@@ -63,7 +63,7 @@ public class SendToPhoneActivity extends Activity {
         page.setOrientation(LinearLayout.VERTICAL);
         page.setGravity(Gravity.CENTER_HORIZONTAL);
         int pad = dp(20);
-        page.setPadding(pad, pad + TopInset.topPaddingPx(this), pad, pad);
+        page.setPadding(pad, pad, pad, pad);
 
         TextView title = new TextView(this);
         title.setText("Отправить на телефон");
@@ -111,6 +111,7 @@ public class SendToPhoneActivity extends Activity {
         scroll.addView(page, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         setContentView(scroll);
+        TopInset.apply(page);
 
         if (dir == null || !dir.isDirectory()) {
             statusView.setText("Нет файлов для отправки.");

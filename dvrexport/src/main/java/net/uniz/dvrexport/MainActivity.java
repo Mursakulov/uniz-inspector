@@ -129,14 +129,13 @@ public class MainActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.HORIZONTAL);
-        int topPad = TopInset.topPaddingPx(this);
 
         // ---------------- левая колонка: категории ----------------
         LinearLayout leftCol = new LinearLayout(this);
         leftCol.setOrientation(LinearLayout.VERTICAL);
         leftCol.setBackgroundColor(Color.rgb(245, 245, 248));
         int padH = dp(10);
-        leftCol.setPadding(padH, topPad, padH, dp(10));
+        leftCol.setPadding(padH, dp(10), padH, dp(10));
 
         if (BuildConfig.ENABLE_SERVER_SWITCH) {
             LinearLayout devRow = new LinearLayout(this);
@@ -207,7 +206,7 @@ public class MainActivity extends Activity {
         // ---------------- правая колонка: статус + плитка миниатюр + "Сохранить выбранное" ----------------
         LinearLayout rightCol = new LinearLayout(this);
         rightCol.setOrientation(LinearLayout.VERTICAL);
-        rightCol.setPadding(dp(10), topPad, dp(10), dp(10));
+        rightCol.setPadding(dp(10), dp(10), dp(10), dp(10));
 
         status = new TextView(this);
         status.setTextSize(13);
@@ -273,6 +272,8 @@ public class MainActivity extends Activity {
         root.addView(rightCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.73f));
 
         setContentView(root);
+        TopInset.apply(leftCol);
+        TopInset.apply(rightCol);
 
         Object retained = getLastNonConfigurationInstance();
         if (retained instanceof RetainedState) {

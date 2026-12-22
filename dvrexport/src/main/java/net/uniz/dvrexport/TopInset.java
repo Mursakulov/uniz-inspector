@@ -1,6 +1,7 @@
 package net.uniz.dvrexport;
 
 import android.content.Context;
+import android.view.View;
 
 /**
  * Верхний отступ контента — единый стандарт для всех проектов Ceyhun под эту магнитолу
@@ -14,8 +15,17 @@ import android.content.Context;
  * бара реально 80px высотой). Пол задан в СЫРЫХ пикселях, не в dp — это намеренно: так пол
  * срабатывает только на низкоплотных экранах вроде этой магнитолы (160dpi), а на обычном
  * телефоне с более высокой плотностью почти всегда побеждает "системное + 16dp воздуха".
- * Если задать пол в dp (как было тут раньше, ошибочно), он бы наоборот доминировал почти
- * везде на телефонах — то есть делал бы ровно обратное задуманному.
+ *
+ * ВАЖНО (найдено и исправлено 2026-12-23, после жалобы Ceyhun на "огромный отступ сверху" на
+ * телефоне, в обеих ориентациях): первая версия этого класса в dvrexport считала этот отступ
+ * БЕЗУСЛОВНО и использовала его как единственный top-padding, не проверяя, действительно ли
+ * окно рисуется ПОД системным баром на конкретном устройстве. На магнитоле это так и есть,
+ * но на телефоне (HyperOS) `SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN` не обязательно даёт тот же эффект
+ * — и тогда отступ добавлялся ПОВЕРХ уже корректного системного, то есть дважды. В оригинале
+ * (phonedrop/TopInset.apply, ветка feature/v1.1-send-receive) есть проверка фактической
+ * Y-позиции окна на экране (`getLocationOnScreen`) ПОСЛЕ отрисовки — добавляется ровно
+ * недостающая величина, и только если окно действительно перекрыто баром. Эта проверка была
+ * потеряна при переносе в dvrexport — теперь перенесена обратно.
  */
 final class TopInset {
 
@@ -35,8 +45,31 @@ final class TopInset {
         return id > 0 ? c.getResources().getDimensionPixelSize(id) : 0;
     }
 
-    /** Итоговый верхний отступ в пикселях: max(системное + 16dp, 80 сырых px). */
-    static int topPaddingPx(Context c) {
-        return Math.max(systemStatusBarPx(c) + dp(c, AIR_DP), FLOOR_PX);
+    /**
+     * Добавляет верхний отступ к уже выставленному базовому padding вью — но только если после
+     * отрисовки выяснилось, что вью реально оказалась под баром, и ровно на недостающую
+     * величину (не поверх всего, что уже есть). Вызывать один раз, после setContentView(...),
+     * передавая корневую вью экрана (или колонку — если на экране несколько колонок, стоящих
+     * у самого верха, вызвать для каждой отдельно).
+     */
+    static void apply(final View root) {
+        final int basePad = root.getPaddingTop();
+        root.post(new Runnable() {
+            @Override
+            public void run() {
+                Context c = root.getContext();
+                int[] loc = new int[2];
+                root.getLocationOnScreen(loc);
+                int sys = systemStatusBarPx(c);
+                int air = dp(c, AIR_DP);
+                int covered = Math.max(0, sys - loc[1]);
+                int target = Math.max(sys + air, FLOOR_PX);
+                int added = covered > 0 ? Math.max(0, target - loc[1]) : 0;
+                if (added > 0) {
+                    root.setPadding(root.getPaddingLeft(), basePad + added,
+                            root.getPaddingRight(), root.getPaddingBottom());
+                }
+            }
+        });
     }
 }
