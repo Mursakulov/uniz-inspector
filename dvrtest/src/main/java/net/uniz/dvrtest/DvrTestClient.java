@@ -199,6 +199,87 @@ final class DvrTestClient {
         }
     }
 
+    /**
+     * 2026-12-22: заголовки как у OkHttp (User-Agent/Accept-Encoding/Connection: Keep-Alive)
+     * проверены и НЕ помогли — тоже data:[]. Следующая и последняя оставшаяся гипотеза перед тем,
+     * как считать поведение сервера объяснимым только на уровне его собственного кода: rawPost()
+     * пишет в сокет заголовки и тело ДВУМЯ отдельными os.write() — ОС может отправить их двумя
+     * TCP-сегментами. OkHttp обычно пишет весь запрос (заголовки+тело) через один BufferedSink и
+     * один flush() — одним сегментом, если всё помещается в MTU (здесь да, запрос мал). Если сервер
+     * модуля (HIK-DVR/1.0 — минималистичный) наивно парсит JSON из того, что пришло в первом recv(),
+     * не дожидаясь полного Content-Length, — он мог обработать пустое/обрезанное тело и честно
+     * ответить "успех, но данных нет" дефолтными полями. Проверяем: заголовки те же, что в rawPost(),
+     * но запрос собирается в ОДИН byte[] и уходит ОДНИМ os.write(), плюс TCP_NODELAY — максимально
+     * похоже на то, как одним пакетом это уйдёт у OkHttp.
+     */
+    static JsonResult getFileListSingleWrite(int dirType, int channel) {
+        JsonResult r = new JsonResult();
+        try {
+            JSONObject req = new JSONObject();
+            JSONObject dateScope = new JSONObject();
+            dateScope.put("StartDate", "1970-01-01 00:00:00");
+            dateScope.put("EndDate", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date()));
+            req.put("dateScope", dateScope);
+            req.put("index", 0);
+            req.put("pageSize", 30);
+            req.put("dirType", dirType);
+            req.put("fileType", dirType == DIR_PHOTO ? FILE_TYPE_PHOTO : FILE_TYPE_VIDEO);
+            req.put("channel", channel);
+            r.rawRequest = req.toString();
+            r.rawResponse = rawPostSingleWrite(HOST, JSON_PORT, "/getFileList", r.rawRequest);
+        } catch (Throwable t) {
+            r.error = t.getClass().getSimpleName() + ": " + t.getMessage();
+        }
+        return r;
+    }
+
+    private static String rawPostSingleWrite(String host, int port, String path, String json) throws IOException {
+        byte[] body = json.getBytes(StandardCharsets.UTF_8);
+        Socket socket = new Socket();
+        try {
+            socket.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
+            socket.setSoTimeout(READ_TIMEOUT_MS);
+            socket.setTcpNoDelay(true);
+
+            StringBuilder req = new StringBuilder();
+            req.append("POST ").append(path).append(" HTTP/1.1\r\n");
+            req.append("Host: ").append(host).append(':').append(port).append("\r\n");
+            req.append("Content-Type: application/json; charset=utf-8\r\n");
+            req.append("Content-Length: ").append(body.length).append("\r\n");
+            req.append("Connection: close\r\n");
+            req.append("\r\n");
+            byte[] headerBytes = req.toString().getBytes(StandardCharsets.US_ASCII);
+            byte[] whole = new byte[headerBytes.length + body.length];
+            System.arraycopy(headerBytes, 0, whole, 0, headerBytes.length);
+            System.arraycopy(body, 0, whole, headerBytes.length, body.length);
+
+            OutputStream os = socket.getOutputStream();
+            os.write(whole);
+            os.flush();
+
+            InputStream in = socket.getInputStream();
+            String headerText = readHeaders(in);
+            long contentLength = parseContentLength(headerText);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            if (contentLength >= 0) {
+                long remaining = contentLength;
+                while (remaining > 0) {
+                    int n = in.read(buf, 0, (int) Math.min(buf.length, remaining));
+                    if (n == -1) break;
+                    out.write(buf, 0, n);
+                    remaining -= n;
+                }
+            } else {
+                int n;
+                while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+            }
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        } finally {
+            try { socket.close(); } catch (IOException ignored) { }
+        }
+    }
+
     interface Progress {
         void onProgress(long written, long total);
     }

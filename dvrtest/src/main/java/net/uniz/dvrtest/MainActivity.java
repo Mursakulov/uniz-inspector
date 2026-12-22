@@ -147,6 +147,26 @@ public class MainActivity extends Activity {
         }
         col.addView(catRow4);
 
+        TextView catRow5Label = new TextView(this);
+        catRow5Label.setText("Один write() на весь запрос (заголовки+тело вместе) + TCP_NODELAY:");
+        catRow5Label.setTextSize(12);
+        col.addView(catRow5Label);
+        LinearLayout catRow5 = new LinearLayout(this);
+        catRow5.setOrientation(LinearLayout.HORIZONTAL);
+        for (final int dirType : DvrTestClient.allDirTypes()) {
+            Button b = new Button(this);
+            b.setText(DvrTestClient.dirTypeName(dirType));
+            b.setAllCaps(false);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    testListSingleWrite(dirType, DvrTestClient.CHANNEL_ALL);
+                }
+            });
+            catRow5.addView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        col.addView(catRow5);
+
         TextView dlLabel = new TextView(this);
         dlLabel.setText("2) Скачать файл по filePath (GET, порт " + DvrTestClient.FILE_PORT + "):");
         dlLabel.setTextSize(13);
@@ -294,6 +314,26 @@ public class MainActivity extends Activity {
             @Override
             public void run() {
                 final DvrTestClient.JsonResult r = DvrTestClient.getFileListMimicOkHttp(dirType, channel);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (!r.error.isEmpty()) {
+                            status.setText("Ошибка: " + r.error);
+                        } else {
+                            status.setText("→ " + r.rawRequest + "\n←️ " + r.rawResponse);
+                        }
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void testListSingleWrite(final int dirType, final int channel) {
+        status.setText("Запрашиваю (один write()) (" + DvrTestClient.dirTypeName(dirType) + ")...");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final DvrTestClient.JsonResult r = DvrTestClient.getFileListSingleWrite(dirType, channel);
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
