@@ -2,28 +2,24 @@ package net.uniz.dvrexport;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.Context;
 import android.content.Intent;
 import android.content.DialogInterface;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
-import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Environment;
-import android.os.storage.StorageManager;
-import android.os.storage.StorageVolume;
-import android.text.format.DateFormat;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.CompoundButton;
 import android.widget.EditText;
-import android.widget.HorizontalScrollView;
-import android.widget.ImageView;
+import android.widget.FrameLayout;
+import android.widget.GridLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -39,75 +35,73 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * UNI-Z DVR Export — проводник по роликам/фото видеорегистратора: список с миниатюрами,
- * воспроизведение прямо в приложении, мультивыбор и скачивание на внутреннюю память или флешку.
+ * UNI-Z DVR Export — проводник по роликам/фото видеорегистратора.
  *
- * Про "Сохранить": изначально предполагалась одна кнопка с системным выбором папки, но на этой
- * магнитоле системные интенты (SAF-пикер, шаринг) бросают на домашний экран — подтверждено на
- * проекте PhoneDrop (docs/CONTEXT.md). Поэтому назначение выбирается заранее в строке ниже
- * (внутренняя память / флешка — тот же проверенный механизм, что уже был здесь), а "Скачать"
- * сохраняет сразу туда — никакого системного пикера.
+ * Дизайн (по пожеланиям Ceyhun, 2026-12-22, см. docs/DVREXPORT-SPEC.md): альбомная ориентация,
+ * колонка из 4 объёмных цветных кнопок-категорий слева (~27% ширины, как в заводском
+ * приложении, только слева, а не вкладками), плитка круглых миниатюр с временем поверх справа
+ * (~73% ширины), тап по миниатюре — сразу воспроизведение, без отдельной кнопки "Играть".
+ *
+ * Про "Сохранить": системные интенты (SAF-пикер, шаринг) на этой магнитоле бросают на домашний
+ * экран (подтверждено на проекте PhoneDrop). Поэтому вместо системного пикера — свой
+ * FolderPickerActivity, выбор папки происходит в момент нажатия "Сохранить" (не заранее).
  */
 public class MainActivity extends Activity {
     private static final int REQ_WRITE = 1;
+    private static final int REQ_FOLDER_SINGLE = 2;
+    private static final int REQ_FOLDER_BATCH = 3;
 
     // Место 3 — строка-константа рядом с остальным кодом (не видна пользователю).
     private static final String PASXALKA_RU = About.NOTE_RU;
     private static final String PASXALKA_AZ = About.NOTE_AZ;
 
-    private LinearLayout destRow;
-    private LinearLayout fileList;
+    private GridLayout grid;
     private TextView status;
     private TextView serverBanner;
     private Button batchButton;
-    private File selectedDest;
-    private final List<File> destinations = new ArrayList<>();
+    private DvrClient.FileInfo pendingSingleSave;
     private final Set<DvrClient.FileInfo> selected = new HashSet<>();
     private final ExecutorService thumbPool = Executors.newFixedThreadPool(2);
+    private int columnCount = 4;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        // Окно на весь экран, под системной шапкой магнитолы — сами резервируем сверху
-        // ровно 80dp (см. col.setPadding ниже), а не полагаемся на то, что ОС сама отступит.
         getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
-        // В car-сборке (магнитола) этот флаг false — адрес регистратора всегда настоящий,
-        // переключатель сервера ниже не создаётся вообще (см. BuildConfig.ENABLE_SERVER_SWITCH
-        // в build.gradle, flavor car/dev).
         if (BuildConfig.ENABLE_SERVER_SWITCH) {
             DvrClient.loadServerFromPrefs(this);
         }
         askStorage();
 
+        int screenWidthDp = (int) (getResources().getDisplayMetrics().widthPixels
+                / getResources().getDisplayMetrics().density);
+        int contentWidthDp = (int) (screenWidthDp * 0.73f);
+        columnCount = Math.max(3, Math.min(6, contentWidthDp / 170));
+
         LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
+        root.setOrientation(LinearLayout.HORIZONTAL);
+        int topPad = TopInset.topPaddingPx(this);
 
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(12);
-        col.setPadding(pad, TopInset.topPaddingPx(this), pad, pad);
+        // ---------------- левая колонка: категории ----------------
+        LinearLayout leftCol = new LinearLayout(this);
+        leftCol.setOrientation(LinearLayout.VERTICAL);
+        leftCol.setBackgroundColor(Color.rgb(245, 245, 248));
+        int padH = dp(10);
+        leftCol.setPadding(padH, topPad, padH, dp(10));
 
-        LinearLayout titleRow = new LinearLayout(this);
-        titleRow.setOrientation(LinearLayout.HORIZONTAL);
-        TextView title = new TextView(this);
-        title.setText("UNI-Z DVR Export");
-        title.setTextSize(20);
-        titleRow.addView(title, new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        Button aboutBtn = new Button(this);
-        aboutBtn.setText("?");
-        aboutBtn.setAllCaps(false);
-        aboutBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startActivity(new Intent(MainActivity.this, AboutActivity.class));
-            }
-        });
-        titleRow.addView(aboutBtn);
         if (BuildConfig.ENABLE_SERVER_SWITCH) {
+            LinearLayout devRow = new LinearLayout(this);
+            devRow.setOrientation(LinearLayout.HORIZONTAL);
+            devRow.setGravity(Gravity.CENTER_VERTICAL);
+            TextView tiny = new TextView(this);
+            tiny.setText("DVR Export (dev)");
+            tiny.setTextSize(11);
+            tiny.setTextColor(Color.GRAY);
+            devRow.addView(tiny, new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
             Button serverBtn = new Button(this);
-            serverBtn.setText("⚙");
+            serverBtn.setText("\u2699");
             serverBtn.setAllCaps(false);
             serverBtn.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -115,49 +109,72 @@ public class MainActivity extends Activity {
                     showServerDialog();
                 }
             });
-            titleRow.addView(serverBtn);
-        }
-        col.addView(titleRow, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            devRow.addView(serverBtn);
+            leftCol.addView(devRow);
 
-        if (BuildConfig.ENABLE_SERVER_SWITCH) {
             serverBanner = new TextView(this);
-            serverBanner.setTextSize(12);
+            serverBanner.setTextSize(10);
             serverBanner.setTextColor(Color.rgb(160, 90, 0));
-            serverBanner.setPadding(0, dp(2), 0, 0);
-            col.addView(serverBanner);
+            leftCol.addView(serverBanner);
             updateServerBanner();
         }
 
         LinearLayout categories = new LinearLayout(this);
         categories.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams categoriesLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+        categoriesLp.topMargin = dp(8);
+        int[] colors = {Color.rgb(33, 112, 212), Color.rgb(214, 69, 65), Color.rgb(46, 160, 100)};
+        int ci = 0;
         for (final int dirType : DvrClient.allDirTypes()) {
-            categories.addView(categoryButton(DvrClient.dirTypeName(dirType), new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    load(new int[]{dirType});
-                }
-            }));
+            categories.addView(categoryButton(DvrClient.dirTypeName(dirType), colors[ci % colors.length],
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            load(new int[]{dirType});
+                        }
+                    }));
+            ci++;
         }
-        categories.addView(categoryButton("Всё сразу", new View.OnClickListener() {
+        categories.addView(categoryButton("Всё сразу", Color.rgb(130, 90, 200), new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 load(DvrClient.allDirTypes());
             }
         }));
-        col.addView(categories);
+        leftCol.addView(categories, categoriesLp);
 
-        TextView destLabel = new TextView(this);
-        destLabel.setText("Куда сохранять:");
-        destLabel.setTextSize(14);
-        destLabel.setPadding(0, dp(8), 0, 0);
-        col.addView(destLabel);
+        TextView author = new TextView(this);
+        author.setText(About.line(this));
+        author.setTextSize(10);
+        author.setTextColor(Color.GRAY);
+        author.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams authorLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        authorLp.topMargin = dp(6);
+        leftCol.addView(author, authorLp);
 
-        HorizontalScrollView destScroll = new HorizontalScrollView(this);
-        destRow = new LinearLayout(this);
-        destRow.setOrientation(LinearLayout.HORIZONTAL);
-        destScroll.addView(destRow);
-        col.addView(destScroll);
+        root.addView(leftCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.27f));
+
+        // ---------------- правая колонка: статус + плитка миниатюр + "Сохранить выбранное" ----------------
+        LinearLayout rightCol = new LinearLayout(this);
+        rightCol.setOrientation(LinearLayout.VERTICAL);
+        rightCol.setPadding(dp(10), topPad, dp(10), dp(10));
+
+        status = new TextView(this);
+        status.setTextSize(13);
+        status.setText("Выберите категорию слева, чтобы получить список файлов.");
+        rightCol.addView(status);
+
+        grid = new GridLayout(this);
+        grid.setColumnCount(columnCount);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(grid, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+        scrollLp.topMargin = dp(8);
+        rightCol.addView(scroll, scrollLp);
 
         batchButton = new Button(this);
         batchButton.setAllCaps(false);
@@ -166,45 +183,17 @@ public class MainActivity extends Activity {
         batchButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                downloadSelected();
+                offerSaveChoice(false);
             }
         });
         LinearLayout.LayoutParams batchLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         batchLp.topMargin = dp(8);
-        col.addView(batchButton, batchLp);
+        rightCol.addView(batchButton, batchLp);
 
-        status = new TextView(this);
-        status.setTextSize(14);
-        status.setPadding(0, dp(8), 0, 0);
-        status.setText("Выберите категорию выше, чтобы получить список файлов.");
-        col.addView(status);
-
-        fileList = new LinearLayout(this);
-        fileList.setOrientation(LinearLayout.VERTICAL);
-        col.addView(fileList);
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(col);
-        root.addView(scroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-
-        TextView author = new TextView(this);
-        author.setText(About.line(this));
-        author.setTextSize(12);
-        author.setTextColor(Color.DKGRAY);
-        author.setGravity(android.view.Gravity.CENTER);
-        LinearLayout.LayoutParams authorLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        authorLp.topMargin = dp(8);
-        authorLp.bottomMargin = dp(8);
-        authorLp.leftMargin = pad;
-        authorLp.rightMargin = pad;
-        root.addView(author, authorLp);
+        root.addView(rightCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.73f));
 
         setContentView(root);
-
-        refreshDestinations();
     }
 
     @Override
@@ -216,7 +205,21 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == REQ_WRITE) refreshDestinations();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK || data == null) return;
+        String path = data.getStringExtra(FolderPickerActivity.EXTRA_RESULT_PATH);
+        if (path == null) return;
+        File dir = new File(path);
+        if (requestCode == REQ_FOLDER_SINGLE && pendingSingleSave != null) {
+            downloadOne(pendingSingleSave, dir);
+            pendingSingleSave = null;
+        } else if (requestCode == REQ_FOLDER_BATCH) {
+            downloadSelected(dir);
+        }
     }
 
     // ---------------------------------------------------------------- small UI helpers
@@ -225,14 +228,21 @@ public class MainActivity extends Activity {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
-    private Button categoryButton(String text, View.OnClickListener l) {
+    private Button categoryButton(String text, int color, View.OnClickListener l) {
         Button b = new Button(this);
         b.setText(text);
         b.setAllCaps(false);
-        b.setTextSize(18);
+        b.setTextSize(16);
+        b.setTextColor(Color.WHITE);
+        b.setTypeface(b.getTypeface(), android.graphics.Typeface.BOLD);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(color);
+        bg.setCornerRadius(dp(14));
+        b.setBackground(bg);
+        if (Build.VERSION.SDK_INT >= 21) b.setElevation(dp(5));
         b.setOnClickListener(l);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
         lp.topMargin = dp(8);
         b.setLayoutParams(lp);
         return b;
@@ -262,69 +272,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    // ---------------------------------------------------------------- destinations (internal / USB)
-
-    private void refreshDestinations() {
-        destinations.clear();
-        destRow.removeAllViews();
-
-        File internal = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "UniZDvrExport");
-        destinations.add(internal);
-
-        if (Build.VERSION.SDK_INT >= 24 && hasRead()) {
-            try {
-                StorageManager sm = (StorageManager) getSystemService(Context.STORAGE_SERVICE);
-                for (StorageVolume v : sm.getStorageVolumes()) {
-                    if (v.isPrimary()) continue;
-                    try {
-                        Object o = StorageVolume.class.getMethod("getPath").invoke(v);
-                        if (o == null) continue;
-                        File root = new File(o.toString());
-                        if (root.exists() && root.canWrite()) {
-                            destinations.add(new File(root, "UniZDvrExport"));
-                        }
-                    } catch (Throwable ignore) {
-                    }
-                }
-            } catch (Throwable ignore) {
-            }
-        }
-
-        for (int i = 0; i < destinations.size(); i++) {
-            final File d = destinations.get(i);
-            final boolean removable = i > 0;
-            String label = (removable ? "Флешка: " : "Внутр. память: ") + d.getPath();
-            TextView b = new TextView(this);
-            b.setText(label);
-            b.setTextSize(14);
-            b.setPadding(dp(10), dp(8), dp(10), dp(8));
-            b.setClickable(true);
-            final TextView self = b;
-            b.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    selectedDest = d;
-                    markSelected(self);
-                }
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            lp.rightMargin = dp(8);
-            destRow.addView(b, lp);
-        }
-        if (!destinations.isEmpty()) {
-            selectedDest = destinations.get(destinations.size() - 1); // флешка, если есть, иначе внутренняя
-            markSelected((TextView) destRow.getChildAt(destRow.getChildCount() - 1));
-        }
-    }
-
-    private void markSelected(TextView selectedView) {
-        for (int i = 0; i < destRow.getChildCount(); i++) {
-            TextView t = (TextView) destRow.getChildAt(i);
-            t.setBackgroundColor(t == selectedView ? Color.rgb(200, 230, 200) : Color.rgb(235, 235, 235));
-        }
-    }
-
     // ---------------------------------------------------------------- тестовый сервер
 
     /** Показывается только когда адрес сервера не стандартный (т.е. мы тестируем, не в машине). */
@@ -333,8 +280,7 @@ public class MainActivity extends Activity {
             serverBanner.setVisibility(View.GONE);
         } else {
             serverBanner.setVisibility(View.VISIBLE);
-            serverBanner.setText("Тестовый сервер: " + DvrClient.HOST + ":" + DvrClient.JSON_PORT
-                    + " (не магнитола — нажмите \u2699 и \u00abСбросить\u00bb перед поездкой)");
+            serverBanner.setText(DvrClient.HOST + ":" + DvrClient.JSON_PORT + " (тест)");
         }
     }
 
@@ -409,7 +355,7 @@ public class MainActivity extends Activity {
     private void load(final int[] dirTypes) {
         selected.clear();
         updateBatchButtonText();
-        fileList.removeAllViews();
+        grid.removeAllViews();
         status.setText("Получение списка файлов, подождите...");
         new Thread(new Runnable() {
             @Override
@@ -435,7 +381,7 @@ public class MainActivity extends Activity {
     }
 
     private void showFiles(List<DvrClient.FileInfo> files, String errors) {
-        fileList.removeAllViews();
+        grid.removeAllViews();
         StringBuilder st = new StringBuilder();
         st.append("Найдено файлов: ").append(files.size());
         if (!errors.isEmpty()) st.append("\nОшибки:\n").append(errors);
@@ -449,21 +395,62 @@ public class MainActivity extends Activity {
             }
         });
         for (final DvrClient.FileInfo f : files) {
-            fileList.addView(row(f));
+            grid.addView(tile(f));
         }
     }
 
-    private View row(final DvrClient.FileInfo f) {
-        LinearLayout r = new LinearLayout(this);
-        r.setOrientation(LinearLayout.VERTICAL);
-        r.setPadding(0, dp(8), 0, dp(10));
-        r.setBackgroundColor(Color.rgb(250, 250, 250));
+    private View tile(final DvrClient.FileInfo f) {
+        int thumbSize = dp(132);
+        FrameLayout box = new FrameLayout(this);
+        GridLayout.LayoutParams glp = new GridLayout.LayoutParams();
+        glp.width = thumbSize + dp(12);
+        glp.height = thumbSize + dp(34);
+        box.setLayoutParams(glp);
+        box.setPadding(dp(6), dp(6), dp(6), dp(6));
 
-        LinearLayout top = new LinearLayout(this);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        top.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
 
-        CheckBox check = new CheckBox(this);
+        final CircleThumbView thumb = new CircleThumbView(this);
+        LinearLayout.LayoutParams thumbLp = new LinearLayout.LayoutParams(thumbSize, thumbSize);
+        thumb.setLayoutParams(thumbLp);
+        String when = f.createTime > 0
+                ? android.text.format.DateFormat.format("HH:mm:ss", new Date(f.createTime)).toString()
+                : "";
+        thumb.setTimeText(when);
+        col.addView(thumb);
+        loadThumbnail(f.thumbnailPath, thumb);
+
+        TextView info = new TextView(this);
+        info.setText(fmtSize(f.fileSize) + " \u00b7 канал " + f.channel);
+        info.setTextSize(10);
+        info.setTextColor(Color.DKGRAY);
+        info.setGravity(Gravity.CENTER_HORIZONTAL);
+        col.addView(info);
+
+        box.addView(col, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+
+        // тап по миниатюре — сразу воспроизведение/просмотр, без отдельной кнопки "Играть"
+        col.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (f.dirType == DvrClient.DIR_PHOTO) {
+                    Intent i = new Intent(MainActivity.this, PhotoViewActivity.class);
+                    i.putExtra(PhotoViewActivity.EXTRA_URL, f.filePath);
+                    i.putExtra(PhotoViewActivity.EXTRA_NAME, f.fileName);
+                    startActivity(i);
+                } else {
+                    Intent i = new Intent(MainActivity.this, PlayerActivity.class);
+                    i.putExtra(PlayerActivity.EXTRA_URL, f.filePath);
+                    i.putExtra(PlayerActivity.EXTRA_NAME, f.fileName);
+                    startActivity(i);
+                }
+            }
+        });
+
+        final CheckBox check = new CheckBox(this);
         check.setChecked(selected.contains(f));
         check.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override
@@ -473,83 +460,31 @@ public class MainActivity extends Activity {
                 updateBatchButtonText();
             }
         });
-        top.addView(check);
+        box.addView(check, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START));
 
-        final ImageView thumb = new ImageView(this);
-        int thumbSize = dp(56);
-        LinearLayout.LayoutParams thumbLp = new LinearLayout.LayoutParams(thumbSize, thumbSize);
-        thumbLp.rightMargin = dp(8);
-        thumb.setLayoutParams(thumbLp);
-        thumb.setBackgroundColor(Color.rgb(220, 220, 220));
-        thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        top.addView(thumb);
-        loadThumbnail(f.thumbnailPath, thumb);
-
-        LinearLayout texts = new LinearLayout(this);
-        texts.setOrientation(LinearLayout.VERTICAL);
-        TextView title = new TextView(this);
-        String when = f.createTime > 0
-                ? DateFormat.format("yyyy-MM-dd HH:mm:ss", new Date(f.createTime)).toString()
-                : "? время";
-        title.setText(DvrClient.dirTypeName(f.dirType) + "  ·  канал " + f.channel + "  ·  " + when + "  ·  "
-                + fmtSize(f.fileSize));
-        title.setTextSize(14);
-        texts.addView(title);
-        TextView name = new TextView(this);
-        name.setText(f.fileName);
-        name.setTextSize(12);
-        name.setTextColor(Color.DKGRAY);
-        name.setTypeface(Typeface.MONOSPACE);
-        texts.addView(name);
-        top.addView(texts, new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-
-        r.addView(top);
-
-        LinearLayout buttons = new LinearLayout(this);
-        buttons.setOrientation(LinearLayout.HORIZONTAL);
-        buttons.setPadding(dp(32), dp(4), 0, 0);
-
-        boolean isVideo = f.dirType != DvrClient.DIR_PHOTO;
-        if (isVideo) {
-            Button play = new Button(this);
-            play.setText("Играть");
-            play.setAllCaps(false);
-            play.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    Intent i = new Intent(MainActivity.this, PlayerActivity.class);
-                    i.putExtra(PlayerActivity.EXTRA_URL, f.filePath);
-                    i.putExtra(PlayerActivity.EXTRA_NAME, f.fileName);
-                    startActivity(i);
-                }
-            });
-            buttons.addView(play);
-        }
-
-        final TextView progress = new TextView(this);
-        progress.setTextSize(12);
-        progress.setPadding(dp(8), 0, 0, 0);
-
-        Button download = new Button(this);
-        download.setText("Скачать");
-        download.setAllCaps(false);
-        download.setOnClickListener(new View.OnClickListener() {
+        Button save = new Button(this);
+        save.setText("\uD83D\uDCBE");
+        save.setAllCaps(false);
+        save.setTextSize(12);
+        save.setMinWidth(0);
+        save.setMinHeight(0);
+        save.setPadding(dp(4), 0, dp(4), 0);
+        save.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                startDownload(f, progress);
+                pendingSingleSave = f;
+                offerSaveChoice(true);
             }
         });
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        buttons.addView(download, blp);
-        buttons.addView(progress);
+        FrameLayout.LayoutParams saveLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+        box.addView(save, saveLp);
 
-        r.addView(buttons);
-        return r;
+        return box;
     }
 
-    private void loadThumbnail(final String thumbnailPath, final ImageView target) {
+    private void loadThumbnail(final String thumbnailPath, final CircleThumbView target) {
         if (thumbnailPath == null || thumbnailPath.isEmpty()) return;
         thumbPool.execute(new Runnable() {
             @Override
@@ -561,7 +496,7 @@ public class MainActivity extends Activity {
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
-                            target.setImageBitmap(bmp);
+                            target.setBitmap(bmp);
                         }
                     });
                 } catch (Throwable ignore) {
@@ -571,23 +506,40 @@ public class MainActivity extends Activity {
         });
     }
 
-    // ---------------------------------------------------------------- selection / batch download
+    // ---------------------------------------------------------------- "Сохранить": папка или телефон
+
+    /** Диалог с двумя вариантами — свой мини-проводник по папкам, или "Отправить на телефон". */
+    private void offerSaveChoice(final boolean single) {
+        new AlertDialog.Builder(this)
+                .setTitle("Сохранить")
+                .setItems(new CharSequence[]{"\uD83D\uDCC1 Выбрать папку", "\uD83D\uDCF1 Отправить на телефон"},
+                        new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface dialog, int which) {
+                                if (which == 0) {
+                                    startActivityForResult(new Intent(MainActivity.this, FolderPickerActivity.class),
+                                            single ? REQ_FOLDER_SINGLE : REQ_FOLDER_BATCH);
+                                } else {
+                                    android.widget.Toast.makeText(MainActivity.this,
+                                            "Отправка на телефон пока не реализована (см. техзадание)",
+                                            android.widget.Toast.LENGTH_LONG).show();
+                                }
+                            }
+                        })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
 
     private void updateBatchButtonText() {
         int n = selected.size();
-        batchButton.setText(n > 0 ? ("Скачать выбранное (" + n + ")") : "Скачать выбранное");
+        batchButton.setText(n > 0 ? ("Сохранить выбранное (" + n + ")") : "Сохранить выбранное");
         batchButton.setEnabled(n > 0);
     }
 
-    private void downloadSelected() {
+    private void downloadSelected(final File dir) {
         final List<DvrClient.FileInfo> toDownload = new ArrayList<>(selected);
         if (toDownload.isEmpty()) return;
-        final File dir = selectedDest;
-        if (dir == null) {
-            status.setText("Не выбрано, куда сохранять.");
-            return;
-        }
-        status.setText("Скачивание " + toDownload.size() + " файлов...");
+        status.setText("Сохранение " + toDownload.size() + " файлов...");
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -601,7 +553,7 @@ public class MainActivity extends Activity {
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
-                            status.setText("Скачивание " + idx + " из " + toDownload.size() + ": " + f.fileName);
+                            status.setText("Сохранение " + idx + " из " + toDownload.size() + ": " + f.fileName);
                         }
                     });
                     try {
@@ -628,24 +580,19 @@ public class MainActivity extends Activity {
 
     // ---------------------------------------------------------------- single download
 
-    private void startDownload(final DvrClient.FileInfo f, final TextView progress) {
+    private void downloadOne(final DvrClient.FileInfo f, final File dir) {
         if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
                 != PackageManager.PERMISSION_GRANTED) {
-            progress.setText("Нет разрешения на запись в хранилище.");
+            status.setText("Нет разрешения на запись в хранилище.");
             askStorage();
             return;
         }
-        final File dir = selectedDest;
-        if (dir == null) {
-            progress.setText("Не выбрано, куда сохранять.");
-            return;
-        }
         if (!dir.exists() && !dir.mkdirs()) {
-            progress.setText("Не удалось создать папку " + dir);
+            status.setText("Не удалось создать папку " + dir);
             return;
         }
         final File dest = uniqueName(dir, f.fileName);
-        progress.setText("Скачивание: 0%");
+        status.setText("Сохранение: 0%");
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -663,9 +610,9 @@ public class MainActivity extends Activity {
                                 public void run() {
                                     if (total > 0) {
                                         int pct = (int) (written * 100 / total);
-                                        progress.setText("Скачивание: " + pct + "%  (" + fmtSize(written) + " из " + fmtSize(total) + ")");
+                                        status.setText("Сохранение: " + pct + "%  (" + fmtSize(written) + " из " + fmtSize(total) + ")");
                                     } else {
-                                        progress.setText("Скачивание: " + fmtSize(written));
+                                        status.setText("Сохранение: " + fmtSize(written));
                                     }
                                 }
                             });
@@ -674,14 +621,14 @@ public class MainActivity extends Activity {
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
-                            progress.setText("Готово: " + dest.getAbsolutePath());
+                            status.setText("Готово: " + dest.getAbsolutePath());
                         }
                     });
                 } catch (final Throwable t) {
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
-                            progress.setText("Ошибка: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+                            status.setText("Ошибка: " + t.getClass().getSimpleName() + ": " + t.getMessage());
                         }
                     });
                 }
