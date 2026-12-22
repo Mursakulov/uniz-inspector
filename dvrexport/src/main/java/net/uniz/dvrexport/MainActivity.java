@@ -68,6 +68,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Окно на весь экран, под системной шапкой магнитолы — сами резервируем сверху
+        // ровно 80dp (см. col.setPadding ниже), а не полагаемся на то, что ОС сама отступит.
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
         // В car-сборке (магнитола) этот флаг false — адрес регистратора всегда настоящий,
         // переключатель сервера ниже не создаётся вообще (см. BuildConfig.ENABLE_SERVER_SWITCH
         // в build.gradle, flavor car/dev).
