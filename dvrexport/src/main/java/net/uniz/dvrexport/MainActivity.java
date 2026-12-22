@@ -116,6 +116,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        T.init(this);
         getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
         if (BuildConfig.ENABLE_SERVER_SWITCH) {
@@ -137,6 +138,25 @@ public class MainActivity extends Activity {
         leftCol.setBackgroundColor(Color.rgb(245, 245, 248));
         int padH = dp(10);
         leftCol.setPadding(padH, dp(10), padH, dp(10));
+
+        // Переключатель языка (AZ -> RU -> EN -> AZ ...), как в PhoneDrop (T.java): язык не
+        // зависит от системного языка устройства, хранится в SharedPreferences, по умолчанию AZ.
+        LinearLayout langRow = new LinearLayout(this);
+        langRow.setOrientation(LinearLayout.HORIZONTAL);
+        langRow.setGravity(Gravity.END);
+        final Button langBtn = new Button(this);
+        langBtn.setAllCaps(false);
+        langBtn.setText(T.code());
+        langBtn.setTextSize(12);
+        langBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                T.next(MainActivity.this);
+                recreate();
+            }
+        });
+        langRow.addView(langBtn);
+        leftCol.addView(langRow);
 
         if (BuildConfig.ENABLE_SERVER_SWITCH) {
             LinearLayout devRow = new LinearLayout(this);
@@ -184,7 +204,7 @@ public class MainActivity extends Activity {
         int[] colors = {Color.rgb(33, 112, 212), Color.rgb(214, 69, 65), Color.rgb(46, 160, 100)};
         int ci = 0;
         for (final int dirType : DvrClient.allDirTypes()) {
-            categories.addView(categoryButton(DvrClient.dirTypeName(this, dirType), colors[ci % colors.length],
+            categories.addView(categoryButton(DvrClient.dirTypeName(dirType), colors[ci % colors.length],
                     new View.OnClickListener() {
                         @Override
                         public void onClick(View v) {
@@ -193,7 +213,8 @@ public class MainActivity extends Activity {
                     }));
             ci++;
         }
-        categories.addView(categoryButton(getString(R.string.cat_all), Color.rgb(130, 90, 200), new View.OnClickListener() {
+        categories.addView(categoryButton(T.t("Все файлы", "Bütün fayllar", "All files"),
+                Color.rgb(130, 90, 200), new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 load(DvrClient.allDirTypes());
@@ -220,7 +241,9 @@ public class MainActivity extends Activity {
 
         status = new TextView(this);
         status.setTextSize(13);
-        status.setText(getString(R.string.placeholder_choose_category));
+        status.setText(T.t("Выберите категорию слева, чтобы получить список файлов.",
+                "Fayl siyahısını almaq üçün solda kateqoriya seçin.",
+                "Select a category on the left to view the file list."));
         rightCol.addView(status);
 
         // Контекстная полоса режима выбора (вместо status, пока выбор активен): крестик слева
@@ -253,7 +276,7 @@ public class MainActivity extends Activity {
 
         Button saveSelectedBtn = new Button(this);
         saveSelectedBtn.setAllCaps(false);
-        saveSelectedBtn.setText(getString(R.string.save_send_button));
+        saveSelectedBtn.setText(T.t("Сохранить/отправить", "Yadda saxla/göndər", "Save/Send"));
         saveSelectedBtn.setTextSize(12);
         saveSelectedBtn.setPadding(dp(10), 0, dp(10), 0);
         saveSelectedBtn.setOnClickListener(new View.OnClickListener() {
@@ -365,15 +388,15 @@ public class MainActivity extends Activity {
         return b;
     }
 
-    private String fmtSize(long b) {
-        if (b < 1024) return b + " " + getString(R.string.size_b);
+    private static String fmtSize(long b) {
+        if (b < 1024) return b + " " + T.t("Б", "B", "B");
         if (b < 1024L * 1024) {
-            return String.format(Locale.US, "%.1f ", b / 1024.0) + getString(R.string.size_kb);
+            return String.format(Locale.US, "%.1f ", b / 1024.0) + T.t("КБ", "KB", "KB");
         }
         if (b < 1024L * 1024 * 1024) {
-            return String.format(Locale.US, "%.1f ", b / 1048576.0) + getString(R.string.size_mb);
+            return String.format(Locale.US, "%.1f ", b / 1048576.0) + T.t("МБ", "MB", "MB");
         }
-        return String.format(Locale.US, "%.2f ", b / 1073741824.0) + getString(R.string.size_gb);
+        return String.format(Locale.US, "%.2f ", b / 1073741824.0) + T.t("ГБ", "GB", "GB");
     }
 
     private boolean hasRead() {
@@ -483,7 +506,8 @@ public class MainActivity extends Activity {
         dotByFile.clear();
         updateSelectionBar();
         contentColumn.removeAllViews();
-        status.setText(getString(R.string.status_loading_list));
+        status.setText(T.t("Загружается список файлов, подождите...",
+                "Fayl siyahısı yüklənir, gözləyin...", "Loading file list, please wait..."));
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -500,7 +524,7 @@ public class MainActivity extends Activity {
                         all.addAll(r.files);
                         totalReported += r.totalFileNum;
                     } else {
-                        errors.append(DvrClient.dirTypeName(MainActivity.this, dirType)).append(": ").append(r.error).append("\n");
+                        errors.append(DvrClient.dirTypeName(dirType)).append(": ").append(r.error).append("\n");
                     }
                 }
                 final int totalReportedFinal = totalReported;
@@ -520,18 +544,25 @@ public class MainActivity extends Activity {
         lastErrors = errors;
         lastTotalReported = totalReported;
         StringBuilder st = new StringBuilder();
-        st.append(getString(R.string.status_found_files, files.size()));
+        st.append(String.format(T.t("Найдено файлов: %1$d", "Tapılan fayllar: %1$d", "Files found: %1$d"),
+                files.size()));
         // Проверка пагинации "раз и навсегда": сверяем число реально загруженных файлов с тем,
         // что сам регистратор заявляет как totalFileNum. Совпадает — пагинация точно не теряет и
         // не дублирует файлы. Если расходится — видно сразу на экране, без похода в Termux.
         if (totalReported > 0) {
             if (totalReported == files.size()) {
-                st.append(getString(R.string.status_server_confirms, totalReported));
+                st.append(String.format(T.t(" (сервер подтверждает: всего %1$d ✓)",
+                        " (server təsdiqləyir: cəmi %1$d ✓)", " (server confirms %1$d files in total ✓)"),
+                        totalReported));
             } else {
-                st.append(getString(R.string.status_server_mismatch, totalReported));
+                st.append(String.format(T.t(" ⚠ сервер сообщает другое количество: %1$d",
+                        " ⚠ server başqa say göstərir: %1$d", " ⚠ server reports a different count: %1$d"),
+                        totalReported));
             }
         }
-        if (!errors.isEmpty()) st.append("\n").append(getString(R.string.errors_prefix)).append(errors);
+        if (!errors.isEmpty()) {
+            st.append("\n").append(T.t("Ошибки:\n", "Xətalar:\n", "Errors:\n")).append(errors);
+        }
         status.setText(st.toString());
         if (files.isEmpty()) return;
 
@@ -554,7 +585,8 @@ public class MainActivity extends Activity {
 
                 TextView header = new TextView(this);
                 header.setText(f.createTime > 0
-                        ? DATE_HEADER_FMT.format(new Date(f.createTime)) : getString(R.string.date_unknown));
+                        ? DATE_HEADER_FMT.format(new Date(f.createTime))
+                        : T.t("Дата неизвестна", "Tarix naməlum", "Date unknown"));
                 header.setTextSize(15);
                 header.setTypeface(null, android.graphics.Typeface.BOLD);
                 header.setTextColor(Color.rgb(60, 60, 60));
@@ -594,7 +626,8 @@ public class MainActivity extends Activity {
         loadThumbnail(f.thumbnailPath, thumb);
 
         TextView info = new TextView(this);
-        info.setText(fmtSize(f.fileSize) + " \u00b7 " + getString(R.string.channel_label, f.channel));
+        info.setText(fmtSize(f.fileSize) + " \u00b7 "
+                + String.format(T.t("канал %1$d", "kanal %1$d", "channel %1$d"), f.channel));
         info.setTextSize(10);
         info.setTextColor(Color.DKGRAY);
         info.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -724,9 +757,11 @@ public class MainActivity extends Activity {
     /** Диалог с двумя вариантами — свой мини-проводник по папкам, или "Отправить на телефон". */
     private void offerSaveChoice(final boolean single) {
         new AlertDialog.Builder(this)
-                .setTitle(getString(R.string.save_send_button))
-                .setItems(new CharSequence[]{getString(R.string.dialog_choose_folder),
-                                getString(R.string.dialog_send_to_phone)},
+                .setTitle(T.t("Сохранить/отправить", "Yadda saxla/göndər", "Save/Send"))
+                .setItems(new CharSequence[]{
+                                T.t("\uD83D\uDCC1 Выбрать папку", "\uD83D\uDCC1 Qovluq seç", "\uD83D\uDCC1 Choose folder"),
+                                T.t("\uD83D\uDCF1 Отправить на телефон", "\uD83D\uDCF1 Telefona göndər",
+                                        "\uD83D\uDCF1 Send to phone")},
                         new DialogInterface.OnClickListener() {
                             @Override
                             public void onClick(DialogInterface dialog, int which) {
@@ -738,7 +773,7 @@ public class MainActivity extends Activity {
                                 }
                             }
                         })
-                .setNegativeButton(getString(R.string.cancel), null)
+                .setNegativeButton(T.t("Отмена", "Ləğv et", "Cancel"), null)
                 .show();
     }
 
@@ -753,7 +788,10 @@ public class MainActivity extends Activity {
         boolean show = selectionMode && n > 0;
         selectionBar.setVisibility(show ? View.VISIBLE : View.INVISIBLE);
         status.setVisibility(show ? View.INVISIBLE : View.VISIBLE);
-        if (show) selectionCountText.setText(getString(R.string.selection_count, n));
+        if (show) {
+            selectionCountText.setText(String.format(
+                    T.t("Выбрано: %1$d", "Seçilib: %1$d", "Selected: %1$d"), n));
+        }
     }
 
     private void downloadSelected(final File dir) {
@@ -762,7 +800,9 @@ public class MainActivity extends Activity {
         // Выходим из режима выбора сразу — дальше статус-строка показывает прогресс сохранения
         // (полоса "Выбрано: N" больше не нужна, сами файлы уже переданы в toDownload).
         clearSelectionMode();
-        status.setText(getString(R.string.status_saving_n, toDownload.size()));
+        status.setText(String.format(
+                T.t("Сохранение %1$d файлов...", "%1$d fayl saxlanılır...", "Saving %1$d files..."),
+                toDownload.size()));
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -776,7 +816,10 @@ public class MainActivity extends Activity {
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
-                            status.setText(getString(R.string.status_saving_progress,
+                            status.setText(String.format(T.t(
+                                    "Сохранение %1$d из %2$d: %3$s",
+                                    "Saxlanılır %1$d/%2$d: %3$s",
+                                    "Saving %1$d of %2$d: %3$s"),
                                     idx, toDownload.size(), f.fileName));
                         }
                     });
@@ -791,9 +834,14 @@ public class MainActivity extends Activity {
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
-                        String msg = getString(R.string.status_saved_done, okFinal, toDownload.size(),
-                                dir.toString());
-                        if (errors.length() > 0) msg += "\n" + getString(R.string.errors_prefix) + errors;
+                        String msg = String.format(T.t(
+                                "Готово: %1$d из %2$d файлов сохранено в папку «%3$s»",
+                                "Hazır: %3$s qovluğuna %1$d/%2$d fayl saxlanıldı",
+                                "Done: %1$d of %2$d files saved to folder \"%3$s\""),
+                                okFinal, toDownload.size(), dir.toString());
+                        if (errors.length() > 0) {
+                            msg += "\n" + T.t("Ошибки:\n", "Xətalar:\n", "Errors:\n") + errors;
+                        }
                         status.setText(msg);
                     }
                 });
@@ -817,7 +865,9 @@ public class MainActivity extends Activity {
         deleteRecursive(sendDir);
         //noinspection ResultOfMethodCallIgnored
         sendDir.mkdirs();
-        status.setText(getString(R.string.status_prep_send, toSend.size()));
+        status.setText(String.format(T.t(
+                "Подготовка к отправке: 0 из %1$d", "Göndərməyə hazırlıq: 0/%1$d",
+                "Preparing to send: 0 of %1$d"), toSend.size()));
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -829,7 +879,10 @@ public class MainActivity extends Activity {
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
-                            status.setText(getString(R.string.status_prep_progress,
+                            status.setText(String.format(T.t(
+                                    "Подготовка к отправке %1$d из %2$d: %3$s",
+                                    "Göndərməyə hazırlıq %1$d/%2$d: %3$s",
+                                    "Preparing to send %1$d of %2$d: %3$s"),
                                     idx, toSend.size(), f.fileName));
                         }
                     });
@@ -845,11 +898,18 @@ public class MainActivity extends Activity {
                     @Override
                     public void run() {
                         if (okFinal == 0) {
-                            status.setText(getString(R.string.status_prep_failed) + "\n" + errors);
+                            status.setText(T.t("Не удалось подготовить файлы для отправки.",
+                                    "Faylları göndərməyə hazırlamaq mümkün olmadı.",
+                                    "Could not prepare the files for sending.") + "\n" + errors);
                             return;
                         }
-                        String msg = getString(R.string.status_prep_done, okFinal, toSend.size());
-                        if (errors.length() > 0) msg += "\n" + getString(R.string.errors_prefix) + errors;
+                        String msg = String.format(T.t(
+                                "Готово: %1$d из %2$d файлов подготовлено.",
+                                "Hazır: %1$d/%2$d fayl hazırlandı.",
+                                "Done: %1$d of %2$d files prepared."), okFinal, toSend.size());
+                        if (errors.length() > 0) {
+                            msg += "\n" + T.t("Ошибки:\n", "Xətalar:\n", "Errors:\n") + errors;
+                        }
                         status.setText(msg);
                         Intent i = new Intent(MainActivity.this, SendToPhoneActivity.class);
                         i.putExtra(SendToPhoneActivity.EXTRA_DIR, sendDir.getAbsolutePath());

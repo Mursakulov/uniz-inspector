@@ -25,6 +25,7 @@ public class PhotoViewActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        T.init(this);
         getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
 
@@ -53,7 +54,7 @@ public class PhotoViewActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         Button close = new Button(this);
-        close.setText(getString(R.string.close));
+        close.setText(T.t("Закрыть", "Bağla", "Close"));
         close.setAllCaps(false);
         close.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -68,7 +69,8 @@ public class PhotoViewActivity extends Activity {
         TopInset.apply(root);
 
         if (url == null || url.isEmpty()) {
-            Toast.makeText(this, getString(R.string.no_file_link), Toast.LENGTH_LONG).show();
+            Toast.makeText(this, T.t("Нет ссылки на файл", "Fayl üçün keçid yoxdur",
+                    "No link to the file"), Toast.LENGTH_LONG).show();
             return;
         }
         new Thread(new Runnable() {
@@ -81,7 +83,11 @@ public class PhotoViewActivity extends Activity {
                         @Override
                         public void run() {
                             if (bmp != null) image.setImageBitmap(bmp);
-                            else Toast.makeText(PhotoViewActivity.this, getString(R.string.photo_open_error), Toast.LENGTH_LONG).show();
+                            else {
+                                Toast.makeText(PhotoViewActivity.this,
+                                        T.t("Не удалось открыть фото", "Fotonu açmaq mümkün olmadı",
+                                                "Could not open the photo"), Toast.LENGTH_LONG).show();
+                            }
                         }
                     });
                 } catch (final Throwable t) {
@@ -89,7 +95,7 @@ public class PhotoViewActivity extends Activity {
                         @Override
                         public void run() {
                             Toast.makeText(PhotoViewActivity.this,
-                                    getString(R.string.generic_error,
+                                    String.format(T.t("Ошибка: %1$s", "Xəta: %1$s", "Error: %1$s"),
                                             t.getClass().getSimpleName() + ": " + t.getMessage()),
                                     Toast.LENGTH_LONG).show();
                         }

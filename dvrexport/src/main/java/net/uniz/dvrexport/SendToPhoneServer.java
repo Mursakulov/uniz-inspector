@@ -37,24 +37,19 @@ final class SendToPhoneServer {
     private final File dir;
     private final String token;
     private final Listener listener;
-    // Локализованные тексты для HTML-страниц сервера — сам класс чистый Java без Context,
-    // поэтому строки резолвятся на стороне Activity (через getString(...)) и передаются сюда
-    // готовыми, а не через R.string напрямую.
-    private final String noFilesText;
-    private final String forbiddenPageText;
 
     private ServerSocket serverSocket;
     private ExecutorService pool;
     private volatile boolean running;
     private int port;
 
-    SendToPhoneServer(File dir, String token, Listener listener,
-                       String noFilesText, String forbiddenPageText) {
+    // Локализованные тексты для HTML-страниц сервера: класс чистый Java без Context, но T.t(...)
+    // не нуждается в Context (язык хранится в статическом поле), так что строки берутся напрямую,
+    // как и в остальном приложении — так же, как в PhoneDrop (T.java).
+    SendToPhoneServer(File dir, String token, Listener listener) {
         this.dir = dir;
         this.token = token;
         this.listener = listener;
-        this.noFilesText = noFilesText;
-        this.forbiddenPageText = forbiddenPageText;
     }
 
     synchronized int start(int[] ports) throws IOException {
@@ -213,7 +208,8 @@ final class SendToPhoneServer {
                 .append("<body style=\"font-family:sans-serif;padding:16px\">")
                 .append("<h3>UNI-Z DVR Export</h3>");
         if (files == null || files.length == 0) {
-            sb.append("<p>").append(escapeHtml(noFilesText)).append("</p>");
+            sb.append("<p>").append(escapeHtml(T.t("Файлов нет.", "Fayl yoxdur.", "No files.")))
+                    .append("</p>");
         } else {
             java.util.Arrays.sort(files, new java.util.Comparator<File>() {
                 @Override
@@ -299,10 +295,13 @@ final class SendToPhoneServer {
         return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
     }
 
-    private String forbiddenPage() {
+    private static String forbiddenPage() {
         return "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head>"
                 + "<body style=\"font-family:sans-serif;padding:24px\"><h3>UNI-Z DVR Export</h3>"
-                + "<p>" + escapeHtml(forbiddenPageText) + "</p>"
+                + "<p>" + escapeHtml(T.t(
+                        "Отсканируйте QR-код на экране магнитолы или введите полный адрес вместе с параметром ?k=...",
+                        "Maqnitolanın ekranındakı QR-kodu skan edin və ya tam ünvanı ?k=... parametri ilə birlikdə daxil edin.",
+                        "Scan the QR code on the head unit screen or enter the full URL including ?k=...")) + "</p>"
                 + "</body></html>";
     }
 

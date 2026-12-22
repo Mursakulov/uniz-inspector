@@ -54,6 +54,7 @@ public class SendToPhoneActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        T.init(this);
         String path = getIntent().getStringExtra(EXTRA_DIR);
         dir = path != null ? new File(path) : null;
         token = randomToken();
@@ -66,7 +67,7 @@ public class SendToPhoneActivity extends Activity {
         page.setPadding(pad, pad, pad, pad);
 
         TextView title = new TextView(this);
-        title.setText(getString(R.string.send_to_phone_title));
+        title.setText(T.t("Отправить на телефон", "Telefona göndər", "Send to phone"));
         title.setTextSize(18);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         page.addView(title, matchWrap());
@@ -97,7 +98,7 @@ public class SendToPhoneActivity extends Activity {
 
         Button closeBtn = new Button(this);
         closeBtn.setAllCaps(false);
-        closeBtn.setText(getString(R.string.done));
+        closeBtn.setText(T.t("Готово", "Hazır", "Done"));
         LinearLayout.LayoutParams closeLp = matchWrap();
         closeLp.topMargin = dp(16);
         closeBtn.setOnClickListener(new View.OnClickListener() {
@@ -114,7 +115,8 @@ public class SendToPhoneActivity extends Activity {
         TopInset.apply(page);
 
         if (dir == null || !dir.isDirectory()) {
-            statusView.setText(getString(R.string.no_files_to_send));
+            statusView.setText(T.t("Нет файлов для отправки.", "Göndəriləcək fayl yoxdur.",
+                    "No files to send."));
             return;
         }
         File[] files = dir.listFiles();
@@ -135,19 +137,29 @@ public class SendToPhoneActivity extends Activity {
                     }
                 });
             }
-        }, getString(R.string.phone_page_no_files), getString(R.string.phone_page_forbidden));
+        });
         try {
             server.start(new int[]{8080, 8081, 8082, 8083, 8084, 8085, 0});
         } catch (IOException e) {
-            statusView.setText(getString(R.string.server_start_failed, e.getMessage()));
+            statusView.setText(String.format(T.t(
+                    "Не удалось запустить сервер: %1$s", "Server işə salına bilmədi: %1$s",
+                    "Could not start the server: %1$s"), e.getMessage()));
         }
     }
 
     private void updateFilesText() {
         if (sentCount >= totalCount && totalCount > 0) {
-            filesView.setText(getString(R.string.sent_all_done, sentCount, totalCount));
+            filesView.setText(String.format(T.t(
+                    "Отправлено и удалено с магнитолы: %1$d из %2$d. Можно закрыть это окно.",
+                    "Göndərildi və maqnitoladan silindi: %1$d/%2$d. Bu pəncərəni bağlaya bilərsiniz.",
+                    "Sent and deleted from the head unit: %1$d of %2$d. You can close this screen."),
+                    sentCount, totalCount));
         } else {
-            filesView.setText(getString(R.string.sent_progress, sentCount, totalCount));
+            filesView.setText(String.format(T.t(
+                    "Отправлено: %1$d из %2$d (каждый файл удаляется с магнитолы сразу после отправки).",
+                    "Göndərildi: %1$d/%2$d (hər fayl göndərildikdən dərhal sonra maqnitoladan silinir).",
+                    "Sent: %1$d of %2$d (each file is deleted from the head unit immediately after it is sent)."),
+                    sentCount, totalCount));
         }
     }
 
@@ -182,10 +194,16 @@ public class SendToPhoneActivity extends Activity {
         urlView.setText(url);
         if (url.isEmpty()) {
             qrView.setImageBitmap(null);
-            statusView.setText(getString(R.string.no_wifi_hint));
+            statusView.setText(T.t(
+                    "Нет Wi-Fi. Подключите магнитолу к точке доступа телефона и подождите несколько секунд.",
+                    "Wi-Fi yoxdur. Maqnitolanı telefonun hotspotuna qoşun və bir neçə saniyə gözləyin.",
+                    "No Wi-Fi. Connect the head unit to the phone's hotspot and wait a few seconds."));
         } else {
             qrView.setImageBitmap(QrUtil.make(url, dp(220)));
-            statusView.setText(getString(R.string.scan_hint));
+            statusView.setText(T.t(
+                    "Наведите камеру телефона на QR-код — откроется список файлов.",
+                    "Telefonunuzun kamerasını QR-koda yönəldin — fayl siyahısı açılacaq.",
+                    "Point your phone's camera at the QR code — the file list will open."));
         }
     }
 

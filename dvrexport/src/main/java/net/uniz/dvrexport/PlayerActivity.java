@@ -81,6 +81,7 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        T.init(this);
         getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
 
@@ -189,7 +190,7 @@ public class PlayerActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         Button close = new Button(this);
-        close.setText(getString(R.string.close));
+        close.setText(T.t("Закрыть", "Bağla", "Close"));
         close.setAllCaps(false);
         close.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -204,7 +205,7 @@ public class PlayerActivity extends Activity {
         TopInset.apply(root);
 
         if (url == null || url.isEmpty()) {
-            Toast.makeText(this, getString(R.string.no_file_link), Toast.LENGTH_LONG).show();
+            Toast.makeText(this, T.t("Нет ссылки на файл", "Fayl üçün keçid yoxdur", "No link to the file"), Toast.LENGTH_LONG).show();
             return;
         }
 
@@ -231,7 +232,10 @@ public class PlayerActivity extends Activity {
             @Override
             public boolean onError(MediaPlayer mp, int what, int extra) {
                 Toast.makeText(PlayerActivity.this,
-                        getString(R.string.play_error, what, extra),
+                        String.format(T.t(
+                                "Не удалось воспроизвести видео (what=%1$d, extra=%2$d)",
+                                "Videonu oxutmaq mümkün olmadı (what=%1$d, extra=%2$d)",
+                                "Could not play the video (what=%1$d, extra=%2$d)"), what, extra),
                         Toast.LENGTH_LONG).show();
                 return true;
             }
