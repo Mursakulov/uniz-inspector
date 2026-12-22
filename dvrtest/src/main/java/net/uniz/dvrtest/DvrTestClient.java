@@ -104,7 +104,7 @@ final class DvrTestClient {
         try {
             JSONObject req = new JSONObject();
             JSONObject dateScope = new JSONObject();
-            dateScope.put("StartDate", "1970-01-01 00:00:00");
+            dateScope.put("StartDate", "1970-01-01 08:00:00");
             dateScope.put("EndDate", endOfToday());
             req.put("dateScope", dateScope);
             req.put("index", 0);
@@ -136,7 +136,7 @@ final class DvrTestClient {
         try {
             JSONObject req = new JSONObject();
             JSONObject dateScope = new JSONObject();
-            dateScope.put("StartDate", "1970-01-01 00:00:00");
+            dateScope.put("StartDate", "1970-01-01 08:00:00");
             dateScope.put("EndDate", endOfToday());
             req.put("dateScope", dateScope);
             req.put("index", 0);
@@ -228,7 +228,7 @@ final class DvrTestClient {
         try {
             JSONObject req = new JSONObject();
             JSONObject dateScope = new JSONObject();
-            dateScope.put("StartDate", "1970-01-01 00:00:00");
+            dateScope.put("StartDate", "1970-01-01 08:00:00");
             dateScope.put("EndDate", endOfToday());
             req.put("dateScope", dateScope);
             req.put("index", 0);
@@ -412,7 +412,7 @@ final class DvrTestClient {
 
             JSONObject calReq = new JSONObject();
             JSONObject calDate = new JSONObject();
-            calDate.put("StartDate", "1970-01-01 00:00:00");
+            calDate.put("StartDate", "1970-01-01 08:00:00");
             calDate.put("EndDate", endDate);
             calReq.put("dateScope", calDate);
             calReq.put("dirType", dirType);
@@ -422,7 +422,7 @@ final class DvrTestClient {
 
             JSONObject listReq = new JSONObject();
             JSONObject listDate = new JSONObject();
-            listDate.put("StartDate", "1970-01-01 00:00:00");
+            listDate.put("StartDate", "1970-01-01 08:00:00");
             listDate.put("EndDate", endDate);
             listReq.put("dateScope", listDate);
             listReq.put("index", 0);
