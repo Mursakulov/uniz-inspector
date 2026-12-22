@@ -23,6 +23,26 @@ android {
         buildConfig true
     }
 
+    // Два варианта сборки:
+    //  - car (боевая, для магнитолы): адрес регистратора жёстко = настоящая магнитола,
+    //    никакой кнопки/возможности переключить сервер — именно это Ceyhun просил "вырезать".
+    //  - dev (для теста на телефоне/ПК): кнопка "⚙" для переключения на мок-сервер остаётся,
+    //    сюда же в первую очередь попадают все новые правки (языки, дизайн и т.п.), пока их не
+    //    перенесли и в car.
+    flavorDimensions = ["target"]
+    productFlavors {
+        car {
+            dimension "target"
+            buildConfigField "boolean", "ENABLE_SERVER_SWITCH", "false"
+        }
+        dev {
+            dimension "target"
+            applicationIdSuffix ".dev"
+            versionNameSuffix "-dev"
+            buildConfigField "boolean", "ENABLE_SERVER_SWITCH", "true"
+        }
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8

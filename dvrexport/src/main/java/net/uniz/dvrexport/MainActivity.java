@@ -68,7 +68,12 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        DvrClient.loadServerFromPrefs(this);
+        // В car-сборке (магнитола) этот флаг false — адрес регистратора всегда настоящий,
+        // переключатель сервера ниже не создаётся вообще (см. BuildConfig.ENABLE_SERVER_SWITCH
+        // в build.gradle, flavor car/dev).
+        if (BuildConfig.ENABLE_SERVER_SWITCH) {
+            DvrClient.loadServerFromPrefs(this);
+        }
         askStorage();
 
         LinearLayout root = new LinearLayout(this);
@@ -96,25 +101,29 @@ public class MainActivity extends Activity {
             }
         });
         titleRow.addView(aboutBtn);
-        Button serverBtn = new Button(this);
-        serverBtn.setText("⚙");
-        serverBtn.setAllCaps(false);
-        serverBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showServerDialog();
-            }
-        });
-        titleRow.addView(serverBtn);
+        if (BuildConfig.ENABLE_SERVER_SWITCH) {
+            Button serverBtn = new Button(this);
+            serverBtn.setText("⚙");
+            serverBtn.setAllCaps(false);
+            serverBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    showServerDialog();
+                }
+            });
+            titleRow.addView(serverBtn);
+        }
         col.addView(titleRow, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        serverBanner = new TextView(this);
-        serverBanner.setTextSize(12);
-        serverBanner.setTextColor(Color.rgb(160, 90, 0));
-        serverBanner.setPadding(0, dp(2), 0, 0);
-        col.addView(serverBanner);
-        updateServerBanner();
+        if (BuildConfig.ENABLE_SERVER_SWITCH) {
+            serverBanner = new TextView(this);
+            serverBanner.setTextSize(12);
+            serverBanner.setTextColor(Color.rgb(160, 90, 0));
+            serverBanner.setPadding(0, dp(2), 0, 0);
+            col.addView(serverBanner);
+            updateServerBanner();
+        }
 
         LinearLayout categories = new LinearLayout(this);
         categories.setOrientation(LinearLayout.VERTICAL);
