@@ -6,6 +6,19 @@ android {
     namespace 'net.uniz.dvrexport'
     compileSdk 34
 
+    // Подписываем тем же сертификатом, что и заводские APK этой магнитолы (проверено на 16
+    // пакетах, 2026-12-22 — все совпадают, это публичный тестовый ключ AOSP "platform").
+    // Подробности: keystore/README.md. Не секрет, намеренно лежит в репозитории.
+    signingConfigs {
+        platform {
+            storeFile file("../keystore/aosp-platform-testkey.p12")
+            storePassword "uniz-aosp-platform-testkey"
+            keyAlias "platform"
+            keyPassword "uniz-aosp-platform-testkey"
+            storeType "PKCS12"
+        }
+    }
+
     defaultConfig {
         applicationId 'net.uniz.dvrexport'
         // Same target as UniZ Inspector: head unit runs Android 9 (SDK 28), legacy storage lets
@@ -40,6 +53,12 @@ android {
             applicationIdSuffix ".dev"
             versionNameSuffix "-dev"
             buildConfigField "boolean", "ENABLE_SERVER_SWITCH", "true"
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.platform
         }
     }
 
