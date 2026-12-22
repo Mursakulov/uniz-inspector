@@ -127,6 +127,26 @@ public class MainActivity extends Activity {
         }
         col.addView(catRow3);
 
+        TextView catRow4Label = new TextView(this);
+        catRow4Label.setText("С заголовками как у OkHttp (User-Agent + Accept-Encoding: gzip):");
+        catRow4Label.setTextSize(12);
+        col.addView(catRow4Label);
+        LinearLayout catRow4 = new LinearLayout(this);
+        catRow4.setOrientation(LinearLayout.HORIZONTAL);
+        for (final int dirType : DvrTestClient.allDirTypes()) {
+            Button b = new Button(this);
+            b.setText(DvrTestClient.dirTypeName(dirType));
+            b.setAllCaps(false);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    testListMimicOkHttp(dirType, DvrTestClient.CHANNEL_ALL);
+                }
+            });
+            catRow4.addView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        col.addView(catRow4);
+
         TextView dlLabel = new TextView(this);
         dlLabel.setText("2) Скачать файл по filePath (GET, порт " + DvrTestClient.FILE_PORT + "):");
         dlLabel.setTextSize(13);
@@ -261,6 +281,26 @@ public class MainActivity extends Activity {
                         } else {
                             status.setText("1) getCalenderParam " + r.calStep
                                     + "\n\n2) getFileList (то же соединение) " + r.listStep);
+                        }
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void testListMimicOkHttp(final int dirType, final int channel) {
+        status.setText("Запрашиваю (заголовки как у OkHttp) (" + DvrTestClient.dirTypeName(dirType) + ")...");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final DvrTestClient.JsonResult r = DvrTestClient.getFileListMimicOkHttp(dirType, channel);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (!r.error.isEmpty()) {
+                            status.setText("Ошибка: " + r.error);
+                        } else {
+                            status.setText("→ " + r.rawRequest + "\n←️ " + r.rawResponse);
                         }
                     }
                 });

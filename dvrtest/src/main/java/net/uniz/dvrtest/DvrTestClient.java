@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.zip.GZIPInputStream;
 
 /**
  * Маленький тестовый клиент — целиком на голом {@link Socket}, без HttpURLConnection.
@@ -106,6 +107,96 @@ final class DvrTestClient {
             r.error = t.getClass().getSimpleName() + ": " + t.getMessage();
         }
         return r;
+    }
+
+    /**
+     * 2026-12-22: заводское приложение шлёт этот же JSON (структура и поля совпадают 1:1 —
+     * проверено по декомпилированному NetUtil.getFileList/FileRequestBean), но через OkHttp 4.5.0,
+     * который автоматически добавляет заголовки, каких нет в rawPost(): "User-Agent: okhttp/4.5.0",
+     * "Accept-Encoding: gzip" (и прозрачно распаковывает gzip-ответ), "Connection: Keep-Alive"
+     * (с большой буквы K). Сервер при этом подтверждённо отдаёт заводскому приложению реальные файлы
+     * (видели в машине 2026-12-22, сразу после ребута), а rawPost() с теми же dirType/channel —
+     * честно пустой data:[]. JSON тела исключён как причина (идентичен), заголовки — следующая и
+     * последняя оставшаяся гипотеза перед тем, как считать это особенностью самого сервера.
+     * Этот метод послан нарочно отдельно от rawPost(), чтобы не трогать уже рабочие тесты выше.
+     */
+    static JsonResult getFileListMimicOkHttp(int dirType, int channel) {
+        JsonResult r = new JsonResult();
+        try {
+            JSONObject req = new JSONObject();
+            JSONObject dateScope = new JSONObject();
+            dateScope.put("StartDate", "1970-01-01 00:00:00");
+            dateScope.put("EndDate", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date()));
+            req.put("dateScope", dateScope);
+            req.put("index", 0);
+            req.put("pageSize", 30);
+            req.put("dirType", dirType);
+            req.put("fileType", dirType == DIR_PHOTO ? FILE_TYPE_PHOTO : FILE_TYPE_VIDEO);
+            req.put("channel", channel);
+            r.rawRequest = req.toString();
+            r.rawResponse = rawPostMimicOkHttp(HOST, JSON_PORT, "/getFileList", r.rawRequest);
+        } catch (Throwable t) {
+            r.error = t.getClass().getSimpleName() + ": " + t.getMessage();
+        }
+        return r;
+    }
+
+    /**
+     * Та же механика, что rawPost(), но с заголовками, которые OkHttp 4.5.0 добавляет сам
+     * (BridgeInterceptor): User-Agent, Accept-Encoding: gzip, Connection: Keep-Alive. Если сервер
+     * ответит gzip'ом (Content-Encoding: gzip) — распаковываем, как это делает OkHttp прозрачно.
+     */
+    private static String rawPostMimicOkHttp(String host, int port, String path, String json) throws IOException {
+        byte[] body = json.getBytes(StandardCharsets.UTF_8);
+        Socket socket = new Socket();
+        try {
+            socket.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
+            socket.setSoTimeout(READ_TIMEOUT_MS);
+
+            StringBuilder req = new StringBuilder();
+            req.append("POST ").append(path).append(" HTTP/1.1\r\n");
+            req.append("Host: ").append(host).append(':').append(port).append("\r\n");
+            req.append("Content-Type: application/json; charset=utf-8\r\n");
+            req.append("Content-Length: ").append(body.length).append("\r\n");
+            req.append("Accept-Encoding: gzip\r\n");
+            req.append("Connection: Keep-Alive\r\n");
+            req.append("User-Agent: okhttp/4.5.0\r\n");
+            req.append("\r\n");
+            OutputStream os = socket.getOutputStream();
+            os.write(req.toString().getBytes(StandardCharsets.US_ASCII));
+            os.write(body);
+            os.flush();
+
+            InputStream in = socket.getInputStream();
+            String headerText = readHeaders(in);
+            long contentLength = parseContentLength(headerText);
+            boolean gzipped = headerText.toLowerCase(Locale.US).contains("content-encoding: gzip");
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            if (contentLength >= 0) {
+                long remaining = contentLength;
+                while (remaining > 0) {
+                    int n = in.read(buf, 0, (int) Math.min(buf.length, remaining));
+                    if (n == -1) break;
+                    out.write(buf, 0, n);
+                    remaining -= n;
+                }
+            } else {
+                int n;
+                while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+            }
+            byte[] rawBytes = out.toByteArray();
+            if (gzipped) {
+                ByteArrayOutputStream unzipped = new ByteArrayOutputStream();
+                GZIPInputStream gz = new GZIPInputStream(new java.io.ByteArrayInputStream(rawBytes));
+                int n;
+                while ((n = gz.read(buf)) != -1) unzipped.write(buf, 0, n);
+                return "[gzip] " + new String(unzipped.toByteArray(), StandardCharsets.UTF_8);
+            }
+            return new String(rawBytes, StandardCharsets.UTF_8);
+        } finally {
+            try { socket.close(); } catch (IOException ignored) { }
+        }
     }
 
     interface Progress {
