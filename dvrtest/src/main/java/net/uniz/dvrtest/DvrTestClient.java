@@ -202,6 +202,93 @@ final class DvrTestClient {
         return -1;
     }
 
+    static final class ChainResult {
+        String calStep = "";
+        String listStep = "";
+        String error = "";
+    }
+
+    /**
+     * 2026-12-22: заводское приложение использует ОДИН общий (static) OkHttpClient
+     * (OkHttpClientCreate.CreateClientLog()) для всех вызовов, без явного "Connection: close" —
+     * то есть по умолчанию держит keep-alive/пул соединений между getCalenderParam и getFileList.
+     * Наш rawPost() каждый раз шлёт "Connection: close" и открывает новый сокет. Проверяем:
+     * возможно, сервер действительно хранит состояние внутри TCP-сессии, и getFileList начинает
+     * видеть файлы только если ему предшествовал getCalenderParam В ТОМ ЖЕ соединении.
+     */
+    static ChainResult getFileListAfterCalendar(int dirType, int channel) {
+        ChainResult r = new ChainResult();
+        Socket socket = new Socket();
+        try {
+            socket.connect(new InetSocketAddress(HOST, JSON_PORT), CONNECT_TIMEOUT_MS);
+            socket.setSoTimeout(READ_TIMEOUT_MS);
+            OutputStream os = socket.getOutputStream();
+            InputStream in = socket.getInputStream();
+
+            String endDate = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
+
+            JSONObject calReq = new JSONObject();
+            JSONObject calDate = new JSONObject();
+            calDate.put("StartDate", "1970-01-01 00:00:00");
+            calDate.put("EndDate", endDate);
+            calReq.put("dateScope", calDate);
+            calReq.put("dirType", dirType);
+            calReq.put("fileType", dirType == DIR_PHOTO ? FILE_TYPE_PHOTO : FILE_TYPE_VIDEO);
+            calReq.put("channel", channel);
+            r.calStep = "→ " + calReq + "\n← " + sendOnOpenSocket(os, in, "/getCalenderParam", calReq.toString());
+
+            JSONObject listReq = new JSONObject();
+            JSONObject listDate = new JSONObject();
+            listDate.put("StartDate", "1970-01-01 00:00:00");
+            listDate.put("EndDate", endDate);
+            listReq.put("dateScope", listDate);
+            listReq.put("index", 0);
+            listReq.put("pageSize", 30);
+            listReq.put("dirType", dirType);
+            listReq.put("fileType", dirType == DIR_PHOTO ? FILE_TYPE_PHOTO : FILE_TYPE_VIDEO);
+            listReq.put("channel", channel);
+            r.listStep = "→ " + listReq + "\n← " + sendOnOpenSocket(os, in, "/getFileList", listReq.toString());
+        } catch (Throwable t) {
+            r.error = t.getClass().getSimpleName() + ": " + t.getMessage();
+        } finally {
+            try { socket.close(); } catch (IOException ignored) { }
+        }
+        return r;
+    }
+
+    /** Шлёт один POST на уже открытом сокете с Connection: keep-alive, не закрывая его. */
+    private static String sendOnOpenSocket(OutputStream os, InputStream in, String path, String json) throws IOException {
+        byte[] body = json.getBytes(StandardCharsets.UTF_8);
+        StringBuilder req = new StringBuilder();
+        req.append("POST ").append(path).append(" HTTP/1.1\r\n");
+        req.append("Host: ").append(HOST).append(':').append(JSON_PORT).append("\r\n");
+        req.append("Content-Type: application/json; charset=utf-8\r\n");
+        req.append("Content-Length: ").append(body.length).append("\r\n");
+        req.append("Connection: keep-alive\r\n");
+        req.append("\r\n");
+        os.write(req.toString().getBytes(StandardCharsets.US_ASCII));
+        os.write(body);
+        os.flush();
+
+        String headerText = readHeaders(in);
+        long contentLength = parseContentLength(headerText);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        if (contentLength >= 0) {
+            long remaining = contentLength;
+            while (remaining > 0) {
+                int n = in.read(buf, 0, (int) Math.min(buf.length, remaining));
+                if (n == -1) break;
+                out.write(buf, 0, n);
+                remaining -= n;
+            }
+        } else {
+            int n;
+            while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+        }
+        return new String(out.toByteArray(), StandardCharsets.UTF_8);
+    }
+
     private static String rawPost(String host, int port, String path, String json) throws IOException {
         byte[] body = json.getBytes(StandardCharsets.UTF_8);
         Socket socket = new Socket();

@@ -107,6 +107,26 @@ public class MainActivity extends Activity {
         }
         col.addView(catRow2);
 
+        TextView catRow3Label = new TextView(this);
+        catRow3Label.setText("Цепочка: getCalenderParam → getFileList в ОДНОМ соединении (keep-alive):");
+        catRow3Label.setTextSize(12);
+        col.addView(catRow3Label);
+        LinearLayout catRow3 = new LinearLayout(this);
+        catRow3.setOrientation(LinearLayout.HORIZONTAL);
+        for (final int dirType : DvrTestClient.allDirTypes()) {
+            Button b = new Button(this);
+            b.setText(DvrTestClient.dirTypeName(dirType));
+            b.setAllCaps(false);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    testChain(dirType, DvrTestClient.CHANNEL_ALL);
+                }
+            });
+            catRow3.addView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        col.addView(catRow3);
+
         TextView dlLabel = new TextView(this);
         dlLabel.setText("2) Скачать файл по filePath (GET, порт " + DvrTestClient.FILE_PORT + "):");
         dlLabel.setTextSize(13);
@@ -220,6 +240,27 @@ public class MainActivity extends Activity {
                             status.setText("Ошибка: " + r.error);
                         } else {
                             status.setText("→ " + r.rawRequest + "\n←️ " + r.rawResponse);
+                        }
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void testChain(final int dirType, final int channel) {
+        status.setText("Цепочка getCalenderParam→getFileList (" + DvrTestClient.dirTypeName(dirType) + ")...");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final DvrTestClient.ChainResult r = DvrTestClient.getFileListAfterCalendar(dirType, channel);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (!r.error.isEmpty()) {
+                            status.setText("Ошибка: " + r.error);
+                        } else {
+                            status.setText("1) getCalenderParam " + r.calStep
+                                    + "\n\n2) getFileList (то же соединение) " + r.listStep);
                         }
                     }
                 });
