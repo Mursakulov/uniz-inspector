@@ -35,7 +35,7 @@ public class PlayerActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.BLACK);
         int pad = dp(12);
-        root.setPadding(pad, dp(24), pad, pad);
+        root.setPadding(pad, dp(80), pad, pad);
 
         TextView title = new TextView(this);
         title.setText(name != null ? name : "");

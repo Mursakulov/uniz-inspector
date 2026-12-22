@@ -82,7 +82,7 @@ public class MainActivity extends Activity {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(12);
-        col.setPadding(pad, dp(24), pad, pad);
+        col.setPadding(pad, dp(80), pad, pad);
 
         LinearLayout titleRow = new LinearLayout(this);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
