@@ -17,9 +17,12 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.io.File;
+import java.text.SimpleDateFormat;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * UNI-Z DVR Test — маленькое отдельное приложение с нуля, 2026-12-21.
@@ -44,6 +47,9 @@ public class MainActivity extends Activity {
     private String currentDir = "/tmp/mmc01/";
     private TextView evsStatus;
     private LinearLayout evsList;
+    private EditText pageSizeField;
+    private TextView fileListStatus;
+    private LinearLayout fileListContainer;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -166,6 +172,50 @@ public class MainActivity extends Activity {
             catRow5.addView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         }
         col.addView(catRow5);
+
+        TextView fileListLabel = new TextView(this);
+        fileListLabel.setText("1b) Кликабельный список файлов (как в проводнике — имя/размер/дата, кнопка \"Скачать\"):");
+        fileListLabel.setTextSize(13);
+        fileListLabel.setPadding(0, dp(16), 0, dp(4));
+        col.addView(fileListLabel);
+
+        LinearLayout pageSizeRow = new LinearLayout(this);
+        pageSizeRow.setOrientation(LinearLayout.HORIZONTAL);
+        TextView pageSizeLabel = new TextView(this);
+        pageSizeLabel.setText("pageSize: ");
+        pageSizeRow.addView(pageSizeLabel);
+        pageSizeField = new EditText(this);
+        // 2026-12-22: сервер роняет себя в 500 на больших pageSize (между 128 и 140 — граница
+        // плавает, зависит от текущего числа файлов на карте). 100 проверено рабочим стабильно.
+        pageSizeField.setText("100");
+        pageSizeRow.addView(pageSizeField, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        col.addView(pageSizeRow);
+
+        LinearLayout fileListCatRow = new LinearLayout(this);
+        fileListCatRow.setOrientation(LinearLayout.HORIZONTAL);
+        for (final int dirType : DvrTestClient.allDirTypes()) {
+            Button b = new Button(this);
+            b.setText(DvrTestClient.dirTypeName(dirType));
+            b.setAllCaps(false);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    loadFileList(dirType, DvrTestClient.CHANNEL_ALL);
+                }
+            });
+            fileListCatRow.addView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        col.addView(fileListCatRow);
+
+        fileListStatus = new TextView(this);
+        fileListStatus.setTextIsSelectable(true);
+        fileListStatus.setTextSize(11);
+        fileListStatus.setPadding(0, dp(6), 0, 0);
+        col.addView(fileListStatus);
+
+        fileListContainer = new LinearLayout(this);
+        fileListContainer.setOrientation(LinearLayout.VERTICAL);
+        col.addView(fileListContainer);
 
         TextView dlLabel = new TextView(this);
         dlLabel.setText("2) Скачать файл по filePath (GET, порт " + DvrTestClient.FILE_PORT + "):");
@@ -344,6 +394,135 @@ public class MainActivity extends Activity {
                         }
                     }
                 });
+            }
+        }).start();
+    }
+
+    /**
+     * 2026-12-22: кликабельный список вместо сырого JSON в status — разобранные FileEntry,
+     * имя/размер/дата, кнопка "Скачать" на каждой строке (тот же проверенный downloadGet()
+     * с прогрессом, что и в проводнике раздела 3). См. docs/CAR-FINDINGS.md, разделы Q/R/S.
+     */
+    private void loadFileList(final int dirType, final int channel) {
+        int pageSize;
+        try {
+            pageSize = Integer.parseInt(pageSizeField.getText().toString().trim());
+        } catch (NumberFormatException e) {
+            pageSize = 100;
+        }
+        final int finalPageSize = pageSize;
+        fileListContainer.removeAllViews();
+        fileListStatus.setText("Запрашиваю список (" + DvrTestClient.dirTypeName(dirType)
+                + ", pageSize=" + finalPageSize + ")...");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final DvrTestClient.FileListResult r = DvrTestClient.getFileListParsed(dirType, channel, finalPageSize);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        showFileListResult(r);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private final SimpleDateFormat fileTimeFmt = new SimpleDateFormat("dd.MM HH:mm:ss", Locale.US);
+
+    private void showFileListResult(DvrTestClient.FileListResult r) {
+        fileListContainer.removeAllViews();
+        if (!r.error.isEmpty()) {
+            fileListStatus.setText("Ошибка: " + r.error);
+            return;
+        }
+        if (r.entries.isEmpty()) {
+            fileListStatus.setText("Пусто. returnFileNum=" + r.returnFileNum + ", totalFileNum=" + r.totalFileNum
+                    + "\nСырой ответ: " + r.rawResponse);
+            return;
+        }
+        fileListStatus.setText("returnFileNum=" + r.returnFileNum + ", totalFileNum=" + r.totalFileNum
+                + " (помни: сервер падает в 500 на больших pageSize — см. CAR-FINDINGS, раздел S)");
+        for (final DvrTestClient.FileEntry e : r.entries) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setPadding(0, dp(4), 0, dp(4));
+
+            TextView info = new TextView(this);
+            String when = e.createTime > 0 ? fileTimeFmt.format(new Date(e.createTime * 1000L)) : "?";
+            double mb = e.fileSize / 1048576.0;
+            info.setText(e.fileName + "\n" + when + ", " + String.format(Locale.US, "%.1f", mb) + " МБ");
+            info.setTextSize(11);
+            row.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            final TextView prog = new TextView(this);
+            prog.setTextSize(10);
+
+            Button dlBtn = new Button(this);
+            dlBtn.setText("Скачать");
+            dlBtn.setAllCaps(false);
+            dlBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    downloadFileEntry(e.filePath, e.fileName, prog);
+                }
+            });
+            row.addView(dlBtn);
+
+            fileListContainer.addView(row);
+            fileListContainer.addView(prog);
+        }
+    }
+
+    /** То же самое, что downloadEntry(), но путь — уже готовая полная ссылка из getFileList, не fs-путь. */
+    private void downloadFileEntry(final String fullUrl, final String fileName, final TextView prog) {
+        File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "UniZDvrTest");
+        if (!dir.exists() && !dir.mkdirs()) {
+            prog.setText("Не удалось создать папку " + dir);
+            return;
+        }
+        final File dest = new File(dir, fileName);
+        prog.setText("Скачивание: 0%");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    DvrTestClient.downloadGet(fullUrl, dest, new DvrTestClient.Progress() {
+                        private long lastUpdate;
+
+                        @Override
+                        public void onProgress(final long written, final long total) {
+                            long now = System.currentTimeMillis();
+                            if (now - lastUpdate < 300) return;
+                            lastUpdate = now;
+                            runOnUiThread(new Runnable() {
+                                @Override
+                                public void run() {
+                                    if (total > 0) {
+                                        prog.setText("Скачивание: " + (written * 100 / total) + "%  ("
+                                                + written + " из " + total + " Б)");
+                                    } else {
+                                        prog.setText("Скачивание: " + written + " Б");
+                                    }
+                                }
+                            });
+                        }
+                    });
+                    final long size = dest.length();
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            prog.setText("Готово: " + dest.getAbsolutePath() + " (" + size + " Б)");
+                        }
+                    });
+                } catch (final Throwable t) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            prog.setText("Ошибка: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+                        }
+                    });
+                }
             }
         }).start();
     }

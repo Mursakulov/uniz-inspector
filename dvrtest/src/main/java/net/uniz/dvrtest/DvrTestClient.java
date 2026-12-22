@@ -1,5 +1,6 @@
 package net.uniz.dvrtest;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -114,6 +115,75 @@ final class DvrTestClient {
             req.put("channel", channel);
             r.rawRequest = req.toString();
             r.rawResponse = rawPost(HOST, JSON_PORT, "/getFileList", r.rawRequest);
+        } catch (Throwable t) {
+            r.error = t.getClass().getSimpleName() + ": " + t.getMessage();
+        }
+        return r;
+    }
+
+    /** Один файл из ответа getFileList — то, что нужно, чтобы показать его в списке и скачать. */
+    static final class FileEntry {
+        String fileName = "";
+        String filePath = "";    // готовая полная ссылка на скачивание (сервер отдаёт сам)
+        String thumbnailPath = "";
+        long fileSize;
+        long createTime;         // unix-секунды
+        String date = "";        // дата из группировки ответа ("YYYY-MM-DD")
+    }
+
+    static final class FileListResult {
+        String rawRequest = "";
+        String rawResponse = "";
+        String error = "";
+        int returnFileNum;
+        int totalFileNum;
+        final List<FileEntry> entries = new ArrayList<>();
+    }
+
+    /**
+     * 2026-12-22: то же самое, что getFileList(), но с разобранным JSON — чтобы показать список
+     * в приложении как файловый менеджер (имя/размер/дата, кнопка "Скачать"), а не как сырой текст.
+     * См. docs/CAR-FINDINGS.md, разделы Q/R — обязательные StartDate=08:00:00 и EndDate=конец суток.
+     */
+    static FileListResult getFileListParsed(int dirType, int channel, int pageSize) {
+        FileListResult r = new FileListResult();
+        try {
+            JSONObject req = new JSONObject();
+            JSONObject dateScope = new JSONObject();
+            dateScope.put("StartDate", "1970-01-01 08:00:00");
+            dateScope.put("EndDate", endOfToday());
+            req.put("dateScope", dateScope);
+            req.put("index", 0);
+            req.put("pageSize", pageSize);
+            req.put("dirType", dirType);
+            req.put("fileType", dirType == DIR_PHOTO ? FILE_TYPE_PHOTO : FILE_TYPE_VIDEO);
+            req.put("channel", channel);
+            r.rawRequest = req.toString();
+            r.rawResponse = rawPost(HOST, JSON_PORT, "/getFileList", r.rawRequest);
+
+            JSONObject resp = new JSONObject(r.rawResponse);
+            r.returnFileNum = resp.optInt("returnFileNum", 0);
+            r.totalFileNum = resp.optInt("totalFileNum", 0);
+            JSONArray dates = resp.optJSONArray("data");
+            if (dates != null) {
+                for (int i = 0; i < dates.length(); i++) {
+                    JSONObject dateGroup = dates.getJSONObject(i);
+                    String date = dateGroup.optString("date", "");
+                    JSONArray files = dateGroup.optJSONArray("file");
+                    if (files == null) continue;
+                    for (int j = 0; j < files.length(); j++) {
+                        JSONObject f = files.getJSONObject(j);
+                        FileEntry e = new FileEntry();
+                        e.date = date;
+                        e.fileName = f.optString("fileName", "");
+                        e.filePath = f.optString("filePath", "");
+                        e.thumbnailPath = f.optString("thumbnailPath", "");
+                        e.fileSize = f.optLong("fileSize", 0);
+                        e.createTime = f.optLong("createTime", 0);
+                        r.entries.add(e);
+                    }
+                }
+            }
         } catch (Throwable t) {
             r.error = t.getClass().getSimpleName() + ": " + t.getMessage();
         }
