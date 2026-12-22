@@ -27,8 +27,7 @@
 
         <activity
             android:name=".MainActivity"
-            android:screenOrientation="landscape"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density"
+            android:configChanges="keyboardHidden|density"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -37,22 +36,19 @@
         </activity>
         <activity
             android:name=".PlayerActivity"
-            android:screenOrientation="landscape"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density"
+            android:configChanges="keyboardHidden|density"
             android:exported="false" />
         <activity
             android:name=".PhotoViewActivity"
-            android:screenOrientation="landscape"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density"
+            android:configChanges="keyboardHidden|density"
             android:exported="false" />
         <activity
             android:name=".FolderPickerActivity"
-            android:screenOrientation="landscape"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density"
+            android:configChanges="keyboardHidden|density"
             android:exported="false" />
         <activity
             android:name=".AboutActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density"
+            android:configChanges="keyboardHidden|density"
             android:exported="false" />
     </application>
 </manifest>

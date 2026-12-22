@@ -15,8 +15,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
-import android.widget.CheckBox;
-import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.GridLayout;
@@ -27,9 +25,11 @@ import android.widget.TextView;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -37,10 +37,12 @@ import java.util.concurrent.Executors;
 /**
  * UNI-Z DVR Export — проводник по роликам/фото видеорегистратора.
  *
- * Дизайн (по пожеланиям Ceyhun, 2026-12-22, см. docs/DVREXPORT-SPEC.md): альбомная ориентация,
- * колонка из 4 объёмных цветных кнопок-категорий слева (~27% ширины, как в заводском
- * приложении, только слева, а не вкладками), плитка круглых миниатюр с временем поверх справа
- * (~73% ширины), тап по миниатюре — сразу воспроизведение, без отдельной кнопки "Играть".
+ * Дизайн (по пожеланиям Ceyhun, 2026-12-22/23, см. docs/DVREXPORT-SPEC.md): вёрстка реагирует
+ * на поворот экрана (колонка категорий слева ~27% ширины + плитка круглых миниатюр справа —
+ * пропорции одинаковые что в портретной, что в альбомной; жёсткой фиксации ориентации нет).
+ * Тап по миниатюре — воспроизведение. Долгий тап включает режим множественного выбора: на всех
+ * миниатюрах появляется точка-индикатор, кнопка "Сохранить выбранное" показывается только
+ * пока есть выбранные файлы — никаких чекбоксов/иконок, постоянно видимых на экране.
  *
  * Про "Сохранить": системные интенты (SAF-пикер, шаринг) на этой магнитоле бросают на домашний
  * экран (подтверждено на проекте PhoneDrop). Поэтому вместо системного пикера — свой
@@ -48,7 +50,6 @@ import java.util.concurrent.Executors;
  */
 public class MainActivity extends Activity {
     private static final int REQ_WRITE = 1;
-    private static final int REQ_FOLDER_SINGLE = 2;
     private static final int REQ_FOLDER_BATCH = 3;
 
     // Место 3 — строка-константа рядом с остальным кодом (не видна пользователю).
@@ -59,8 +60,9 @@ public class MainActivity extends Activity {
     private TextView status;
     private TextView serverBanner;
     private Button batchButton;
-    private DvrClient.FileInfo pendingSingleSave;
+    private boolean selectionMode = false;
     private final Set<DvrClient.FileInfo> selected = new HashSet<>();
+    private final Map<DvrClient.FileInfo, View> dotByFile = new HashMap<>();
     private final ExecutorService thumbPool = Executors.newFixedThreadPool(2);
     private int columnCount = 4;
 
@@ -178,7 +180,7 @@ public class MainActivity extends Activity {
 
         batchButton = new Button(this);
         batchButton.setAllCaps(false);
-        batchButton.setEnabled(false);
+        batchButton.setVisibility(View.GONE);
         updateBatchButtonText();
         batchButton.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -214,10 +216,7 @@ public class MainActivity extends Activity {
         String path = data.getStringExtra(FolderPickerActivity.EXTRA_RESULT_PATH);
         if (path == null) return;
         File dir = new File(path);
-        if (requestCode == REQ_FOLDER_SINGLE && pendingSingleSave != null) {
-            downloadOne(pendingSingleSave, dir);
-            pendingSingleSave = null;
-        } else if (requestCode == REQ_FOLDER_BATCH) {
+        if (requestCode == REQ_FOLDER_BATCH) {
             downloadSelected(dir);
         }
     }
@@ -354,6 +353,8 @@ public class MainActivity extends Activity {
 
     private void load(final int[] dirTypes) {
         selected.clear();
+        selectionMode = false;
+        dotByFile.clear();
         updateBatchButtonText();
         grid.removeAllViews();
         status.setText("Получение списка файлов, подождите...");
@@ -432,10 +433,16 @@ public class MainActivity extends Activity {
         box.addView(col, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
 
-        // тап по миниатюре — сразу воспроизведение/просмотр, без отдельной кнопки "Играть"
+        // Обычный тап — воспроизведение/просмотр. Долгий тап — вход в режим множественного
+        // выбора: точка-индикатор появляется на ВСЕХ миниатюрах, кнопка "Сохранить выбранное" —
+        // только пока есть выбранные файлы. Никаких чекбоксов/иконок, видимых постоянно.
         col.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                if (selectionMode) {
+                    toggleSelection(f);
+                    return;
+                }
                 if (f.dirType == DvrClient.DIR_PHOTO) {
                     Intent i = new Intent(MainActivity.this, PhotoViewActivity.class);
                     i.putExtra(PhotoViewActivity.EXTRA_URL, f.filePath);
@@ -449,39 +456,59 @@ public class MainActivity extends Activity {
                 }
             }
         });
-
-        final CheckBox check = new CheckBox(this);
-        check.setChecked(selected.contains(f));
-        check.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+        col.setOnLongClickListener(new View.OnLongClickListener() {
             @Override
-            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
-                if (isChecked) selected.add(f);
-                else selected.remove(f);
-                updateBatchButtonText();
+            public boolean onLongClick(View v) {
+                selectionMode = true;
+                toggleSelection(f);
+                return true;
             }
         });
-        box.addView(check, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START));
 
-        Button save = new Button(this);
-        save.setText("\uD83D\uDCBE");
-        save.setAllCaps(false);
-        save.setTextSize(12);
-        save.setMinWidth(0);
-        save.setMinHeight(0);
-        save.setPadding(dp(4), 0, dp(4), 0);
-        save.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                pendingSingleSave = f;
-                offerSaveChoice(true);
-            }
-        });
-        FrameLayout.LayoutParams saveLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
-        box.addView(save, saveLp);
+        int dotSize = dp(20);
+        View dot = new View(this);
+        FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(dotSize, dotSize, Gravity.TOP | Gravity.END);
+        dotLp.topMargin = dp(4);
+        dotLp.rightMargin = dp(4);
+        dot.setLayoutParams(dotLp);
+        dot.setVisibility(selectionMode ? View.VISIBLE : View.GONE);
+        applyDotStyle(dot, selected.contains(f));
+        box.addView(dot, dotLp);
+        dotByFile.put(f, dot);
 
         return box;
+    }
+
+    /** Точка-индикатор выбора: пустая/с рамкой — не выбран, залитая — выбран. */
+    private void applyDotStyle(View dot, boolean sel) {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setShape(GradientDrawable.OVAL);
+        if (sel) {
+            gd.setColor(Color.rgb(33, 112, 212));
+            gd.setStroke(dp(1), Color.WHITE);
+        } else {
+            gd.setColor(Color.argb(60, 255, 255, 255));
+            gd.setStroke(dp(2), Color.WHITE);
+        }
+        dot.setBackground(gd);
+    }
+
+    private void toggleSelection(DvrClient.FileInfo f) {
+        if (selected.contains(f)) {
+            selected.remove(f);
+        } else {
+            selected.add(f);
+        }
+        if (selected.isEmpty()) selectionMode = false;
+        updateSelectionUi();
+    }
+
+    private void updateSelectionUi() {
+        for (Map.Entry<DvrClient.FileInfo, View> e : dotByFile.entrySet()) {
+            e.getValue().setVisibility(selectionMode ? View.VISIBLE : View.GONE);
+            applyDotStyle(e.getValue(), selected.contains(e.getKey()));
+        }
+        updateBatchButtonText();
     }
 
     private void loadThumbnail(final String thumbnailPath, final CircleThumbView target) {
@@ -518,7 +545,7 @@ public class MainActivity extends Activity {
                             public void onClick(DialogInterface dialog, int which) {
                                 if (which == 0) {
                                     startActivityForResult(new Intent(MainActivity.this, FolderPickerActivity.class),
-                                            single ? REQ_FOLDER_SINGLE : REQ_FOLDER_BATCH);
+                                            REQ_FOLDER_BATCH);
                                 } else {
                                     android.widget.Toast.makeText(MainActivity.this,
                                             "Отправка на телефон пока не реализована (см. техзадание)",
@@ -533,7 +560,7 @@ public class MainActivity extends Activity {
     private void updateBatchButtonText() {
         int n = selected.size();
         batchButton.setText(n > 0 ? ("Сохранить выбранное (" + n + ")") : "Сохранить выбранное");
-        batchButton.setEnabled(n > 0);
+        batchButton.setVisibility(selectionMode && n > 0 ? View.VISIBLE : View.GONE);
     }
 
     private void downloadSelected(final File dir) {
@@ -574,64 +601,6 @@ public class MainActivity extends Activity {
                         status.setText(msg);
                     }
                 });
-            }
-        }).start();
-    }
-
-    // ---------------------------------------------------------------- single download
-
-    private void downloadOne(final DvrClient.FileInfo f, final File dir) {
-        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                != PackageManager.PERMISSION_GRANTED) {
-            status.setText("Нет разрешения на запись в хранилище.");
-            askStorage();
-            return;
-        }
-        if (!dir.exists() && !dir.mkdirs()) {
-            status.setText("Не удалось создать папку " + dir);
-            return;
-        }
-        final File dest = uniqueName(dir, f.fileName);
-        status.setText("Сохранение: 0%");
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    DvrClient.download(f, dest, new DvrClient.Progress() {
-                        private long lastUpdate;
-
-                        @Override
-                        public void onProgress(final long written, final long total) {
-                            long now = System.currentTimeMillis();
-                            if (now - lastUpdate < 300) return;
-                            lastUpdate = now;
-                            runOnUiThread(new Runnable() {
-                                @Override
-                                public void run() {
-                                    if (total > 0) {
-                                        int pct = (int) (written * 100 / total);
-                                        status.setText("Сохранение: " + pct + "%  (" + fmtSize(written) + " из " + fmtSize(total) + ")");
-                                    } else {
-                                        status.setText("Сохранение: " + fmtSize(written));
-                                    }
-                                }
-                            });
-                        }
-                    });
-                    runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            status.setText("Готово: " + dest.getAbsolutePath());
-                        }
-                    });
-                } catch (final Throwable t) {
-                    runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            status.setText("Ошибка: " + t.getClass().getSimpleName() + ": " + t.getMessage());
-                        }
-                    });
-                }
             }
         }).start();
     }

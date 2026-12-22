@@ -34,6 +34,7 @@ public class PhotoViewActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.BLACK);
+        root.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
         int pad = dp(12);
         root.setPadding(pad, TopInset.topPaddingPx(this), pad, pad);
 

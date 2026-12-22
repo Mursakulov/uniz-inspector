@@ -36,6 +36,7 @@ public class PlayerActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.BLACK);
+        root.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
         int pad = dp(12);
         root.setPadding(pad, TopInset.topPaddingPx(this), pad, pad);
 
@@ -43,12 +44,16 @@ public class PlayerActivity extends Activity {
         title.setText(name != null ? name : "");
         title.setTextColor(Color.WHITE);
         title.setTextSize(13);
-        root.addView(title);
+        root.addView(title, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         FrameLayout videoHolder = new FrameLayout(this);
         final VideoView video = new VideoView(this);
+        // Gravity.CENTER — ролик не растягивается на всю ширину холдера (сохраняет
+        // пропорции сам VideoView), поэтому без этого он прижимался к левому верхнему углу.
         videoHolder.addView(video, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.CENTER));
         root.addView(videoHolder, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
