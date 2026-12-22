@@ -64,8 +64,14 @@ public class MainActivity extends Activity {
     private static final java.util.TimeZone LOCAL_TZ = java.util.TimeZone.getTimeZone("Asia/Baku");
     private static final java.text.SimpleDateFormat TIME_FMT =
             new java.text.SimpleDateFormat("HH:mm:ss", Locale.getDefault());
+    // Названия месяцев раньше были жёстко на русском (new Locale("ru")) независимо от выбранного
+    // в приложении языка (см. T.java) — Ceyhun заметил это на скриншоте (заголовок даты "22
+    // декабря" не переключался вместе с остальным интерфейсом). Чтобы не зависеть от того, есть
+    // ли у конкретного устройства полные данные ICU для азербайджанской локали (на магнитоле
+    // этого можно не гарантировать), даты в заголовках теперь всегда чисто цифрами — одинаково
+    // для всех трёх языков, без привязки к локали.
     private static final java.text.SimpleDateFormat DATE_HEADER_FMT =
-            new java.text.SimpleDateFormat("d MMMM", new Locale("ru"));
+            new java.text.SimpleDateFormat("dd.MM.yyyy", Locale.US);
     private static final java.text.SimpleDateFormat DAY_KEY_FMT =
             new java.text.SimpleDateFormat("yyyyMMdd", Locale.US);
     static {
@@ -196,8 +202,18 @@ public class MainActivity extends Activity {
             leftCol.addView(topInsetDebug);
         }
 
+        // Раньше каждая кнопка категории получала жёстко фиксированную долю высоты (weight=1f
+        // внутри categories, которая сама тоже была weight=1f) — при переходе на более длинные
+        // переведённые названия ("Защищённые видео (удар/SOS)") текст уже не помещался в
+        // отведённую долю экрана и обрезался снизу (баг, который заметил Ceyhun на скриншоте).
+        // Теперь каждая кнопка сама определяет свою высоту по содержимому (WRAP_CONTENT), а весь
+        // список кнопок кладём в ScrollView — если кнопки суммарно не влезают в отведённое место
+        // (узкий портретный экран, длинный перевод), список просто прокручивается, а не обрезается.
+        ScrollView categoriesScroll = new ScrollView(this);
         LinearLayout categories = new LinearLayout(this);
         categories.setOrientation(LinearLayout.VERTICAL);
+        categoriesScroll.addView(categories, new ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams categoriesLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
         categoriesLp.topMargin = dp(8);
@@ -220,7 +236,7 @@ public class MainActivity extends Activity {
                 load(DvrClient.allDirTypes());
             }
         }));
-        leftCol.addView(categories, categoriesLp);
+        leftCol.addView(categoriesScroll, categoriesLp);
 
         TextView author = new TextView(this);
         author.setText(About.line(this));
@@ -372,7 +388,12 @@ public class MainActivity extends Activity {
         Button b = new Button(this);
         b.setText(text);
         b.setAllCaps(false);
-        b.setTextSize(16);
+        // Было 16sp при высоте "по доле экрана" (weight=1f) — с более длинными переведёнными
+        // названиями текст обрезался. Теперь высота кнопки сама подстраивается под текст
+        // (WRAP_CONTENT, см. categoriesScroll ниже), а 14sp + небольшой внутренний отступ дают
+        // тексту место перенестись на 2-3 строки, не становясь нечитаемо мелким.
+        b.setTextSize(14);
+        b.setPadding(dp(10), dp(10), dp(10), dp(10));
         b.setTextColor(Color.WHITE);
         b.setTypeface(b.getTypeface(), android.graphics.Typeface.BOLD);
         GradientDrawable bg = new GradientDrawable();
@@ -382,7 +403,7 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 21) b.setElevation(dp(5));
         b.setOnClickListener(l);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(8);
         b.setLayoutParams(lp);
         return b;
