@@ -59,7 +59,8 @@ public class MainActivity extends Activity {
     private GridLayout grid;
     private TextView status;
     private TextView serverBanner;
-    private Button batchButton;
+    private LinearLayout selectionBar;
+    private TextView selectionCountText;
     private boolean selectionMode = false;
     private final Set<DvrClient.FileInfo> selected = new HashSet<>();
     private final Map<DvrClient.FileInfo, View> dotByFile = new HashMap<>();
@@ -168,6 +169,49 @@ public class MainActivity extends Activity {
         status.setText("Выберите категорию слева, чтобы получить список файлов.");
         rightCol.addView(status);
 
+        // Контекстная полоса режима выбора (вместо status, пока выбор активен): крестик слева
+        // снимает выбор со всех файлов и выходит из режима, счётчик по центру, компактная
+        // кнопка "Сохранить" справа — ничего не перекрывает сетку снизу, т.к. полоса в шапке.
+        selectionBar = new LinearLayout(this);
+        selectionBar.setOrientation(LinearLayout.HORIZONTAL);
+        selectionBar.setGravity(Gravity.CENTER_VERTICAL);
+        selectionBar.setVisibility(View.GONE);
+
+        TextView cancelX = new TextView(this);
+        cancelX.setText("\u2715");
+        cancelX.setTextSize(20);
+        cancelX.setTextColor(Color.DKGRAY);
+        cancelX.setPadding(dp(8), dp(4), dp(16), dp(4));
+        cancelX.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                clearSelectionMode();
+            }
+        });
+        selectionBar.addView(cancelX);
+
+        selectionCountText = new TextView(this);
+        selectionCountText.setTextSize(14);
+        selectionCountText.setTextColor(Color.DKGRAY);
+        LinearLayout.LayoutParams countLp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        selectionBar.addView(selectionCountText, countLp);
+
+        Button saveSelectedBtn = new Button(this);
+        saveSelectedBtn.setAllCaps(false);
+        saveSelectedBtn.setText("Сохранить");
+        saveSelectedBtn.setTextSize(13);
+        saveSelectedBtn.setPadding(dp(14), 0, dp(14), 0);
+        saveSelectedBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                offerSaveChoice(false);
+            }
+        });
+        selectionBar.addView(saveSelectedBtn);
+
+        rightCol.addView(selectionBar);
+
         grid = new GridLayout(this);
         grid.setColumnCount(columnCount);
         ScrollView scroll = new ScrollView(this);
@@ -177,21 +221,6 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
         scrollLp.topMargin = dp(8);
         rightCol.addView(scroll, scrollLp);
-
-        batchButton = new Button(this);
-        batchButton.setAllCaps(false);
-        batchButton.setVisibility(View.GONE);
-        updateBatchButtonText();
-        batchButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                offerSaveChoice(false);
-            }
-        });
-        LinearLayout.LayoutParams batchLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        batchLp.topMargin = dp(8);
-        rightCol.addView(batchButton, batchLp);
 
         root.addView(rightCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.73f));
 
@@ -355,7 +384,7 @@ public class MainActivity extends Activity {
         selected.clear();
         selectionMode = false;
         dotByFile.clear();
-        updateBatchButtonText();
+        updateSelectionBar();
         grid.removeAllViews();
         status.setText("Получение списка файлов, подождите...");
         new Thread(new Runnable() {
@@ -503,12 +532,28 @@ public class MainActivity extends Activity {
         updateSelectionUi();
     }
 
+    /** Снять выбор со всех файлов и выйти из режима выбора одним действием (крестик или "назад"). */
+    private void clearSelectionMode() {
+        selected.clear();
+        selectionMode = false;
+        updateSelectionUi();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (selectionMode) {
+            clearSelectionMode();
+            return;
+        }
+        super.onBackPressed();
+    }
+
     private void updateSelectionUi() {
         for (Map.Entry<DvrClient.FileInfo, View> e : dotByFile.entrySet()) {
             e.getValue().setVisibility(selectionMode ? View.VISIBLE : View.GONE);
             applyDotStyle(e.getValue(), selected.contains(e.getKey()));
         }
-        updateBatchButtonText();
+        updateSelectionBar();
     }
 
     private void loadThumbnail(final String thumbnailPath, final CircleThumbView target) {
@@ -557,15 +602,21 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    private void updateBatchButtonText() {
+    /** Контекстная полоса выбора сверху вместо обычной status-строки, пока selectionMode активен. */
+    private void updateSelectionBar() {
         int n = selected.size();
-        batchButton.setText(n > 0 ? ("Сохранить выбранное (" + n + ")") : "Сохранить выбранное");
-        batchButton.setVisibility(selectionMode && n > 0 ? View.VISIBLE : View.GONE);
+        boolean show = selectionMode && n > 0;
+        selectionBar.setVisibility(show ? View.VISIBLE : View.GONE);
+        status.setVisibility(show ? View.GONE : View.VISIBLE);
+        if (show) selectionCountText.setText("Выбрано: " + n);
     }
 
     private void downloadSelected(final File dir) {
         final List<DvrClient.FileInfo> toDownload = new ArrayList<>(selected);
         if (toDownload.isEmpty()) return;
+        // Выходим из режима выбора сразу — дальше статус-строка показывает прогресс сохранения
+        // (полоса "Выбрано: N" больше не нужна, сами файлы уже переданы в toDownload).
+        clearSelectionMode();
         status.setText("Сохранение " + toDownload.size() + " файлов...");
         new Thread(new Runnable() {
             @Override
@@ -594,8 +645,6 @@ public class MainActivity extends Activity {
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
-                        selected.clear();
-                        updateBatchButtonText();
                         String msg = "Готово: " + okFinal + " из " + toDownload.size() + " сохранено в " + dir;
                         if (errors.length() > 0) msg += "\nОшибки:\n" + errors;
                         status.setText(msg);
