@@ -143,7 +143,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.startswith("/file/"):
-            self._send_file(SAMPLE_VIDEO, "video/mp4")
+            # Баг (найдено 24.12.2026): раньше тут всегда отдавался sample.mp4, даже на запрос
+            # файла с расширением .jpg (категория "Фото") — PhotoViewActivity получал видео-байты
+            # под видом фото, BitmapFactory.decodeByteArray возвращал null, и приложение писало
+            # "Не удалось открыть фото". Ceyhun это заметил и правильно заподозрил мок-сервер, а
+            # не приложение. Теперь смотрим на расширение в пути и отдаём правильный файл.
+            if self.path.lower().endswith(".jpg") or self.path.lower().endswith(".jpeg"):
+                self._send_file(SAMPLE_THUMB, "image/jpeg")
+            else:
+                self._send_file(SAMPLE_VIDEO, "video/mp4")
         elif self.path.startswith("/thumb/"):
             self._send_file(SAMPLE_THUMB, "image/jpeg")
         else:

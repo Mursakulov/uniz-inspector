@@ -34,6 +34,18 @@ final class SwipeNavHelper {
         final GestureDetector detector = new GestureDetector(view.getContext(),
                 new GestureDetector.SimpleOnGestureListener() {
                     @Override
+                    public boolean onDown(MotionEvent e) {
+                        // SimpleOnGestureListener.onDown() по умолчанию возвращает false — а
+                        // view (VideoView/FrameLayout), на которую вешаем свайп, сама по себе не
+                        // "кликабельна" (мы больше не зовём setOnClickListener на ней напрямую),
+                        // поэтому её собственный onTouchEvent(ACTION_DOWN) тоже вернул бы false.
+                        // Если ACTION_DOWN никем не "принят" (true), система не присылает этой
+                        // view дальнейшие ACTION_MOVE/ACTION_UP того же жеста — и onFling() ниже
+                        // никогда не вызывается. Это и была причина бага "видео не свайпается".
+                        return true;
+                    }
+
+                    @Override
                     public boolean onSingleTapConfirmed(MotionEvent e) {
                         listener.onTap();
                         return true;
