@@ -278,8 +278,8 @@ public class PlayerActivity extends Activity {
         int next = index + delta;
         if (next < 0 || next >= n) {
             Toast.makeText(this, delta > 0
-                            ? T.t("Это последний ролик", "Bu son klipdir", "This is the last clip")
-                            : T.t("Это первый ролик", "Bu ilk klipdir", "This is the first clip"),
+                            ? T.t("Это последний ролик", "Bu son videodur", "This is the last clip")
+                            : T.t("Это первый ролик", "Bu ilk videodur", "This is the first clip"),
                     Toast.LENGTH_SHORT).show();
             return;
         }

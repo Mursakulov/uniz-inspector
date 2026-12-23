@@ -9,13 +9,16 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.storage.StorageManager;
 import android.os.storage.StorageVolume;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
-import android.widget.ArrayAdapter;
+import android.widget.BaseAdapter;
 import android.widget.Button;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -25,12 +28,19 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /**
  * Свой мини-проводник по папкам — системный SAF-пикер на этой магнитоле бросает на домашний
  * экран (см. docs/DVREXPORT-SPEC.md, раздел "Сохранить"), поэтому папку назначения пользователь
  * выбирает здесь, в момент нажатия "Сохранить", а не заранее одной строкой над списком.
+ *
+ * Редизайн 24.12.2026 (по пожеланиям Ceyhun — "красивый, дружелюбный проводник, как в CX
+ * Explorer/Google Files"): корни хранилища показаны объёмными карточками (та же формула заливки,
+ * что и кнопки категорий на главном экране — см. UiStyle) со свободным местом вместо голого
+ * списка путей; при просмотре папок — хлебные крошки сверху вместо одной длинной строки пути;
+ * строки списка — иконка + имя + шеврон вместо голого текста.
  */
 public class FolderPickerActivity extends Activity {
     public static final String EXTRA_RESULT_PATH = "result_path";
@@ -38,6 +48,10 @@ public class FolderPickerActivity extends Activity {
     private final List<File> roots = new ArrayList<>();
     private File current; // null => показываем список корней (внутр. память / флешки)
     private TextView pathLabel;
+    private HorizontalScrollView breadcrumbScroll;
+    private LinearLayout breadcrumbRow;
+    private ScrollView rootsScroll;
+    private LinearLayout rootsColumn;
     private ListView listView;
     private Button hereButton;
     private List<File> shownDirs;
@@ -60,13 +74,33 @@ public class FolderPickerActivity extends Activity {
         title.setTextSize(18);
         root.addView(title);
 
+        breadcrumbRow = new LinearLayout(this);
+        breadcrumbRow.setOrientation(LinearLayout.HORIZONTAL);
+        breadcrumbRow.setGravity(Gravity.CENTER_VERTICAL);
+        breadcrumbScroll = new HorizontalScrollView(this);
+        breadcrumbScroll.setHorizontalScrollBarEnabled(false);
+        breadcrumbScroll.addView(breadcrumbRow, new HorizontalScrollView.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        breadcrumbScroll.setPadding(0, dp(4), 0, dp(8));
+        breadcrumbScroll.setVisibility(View.GONE);
+        root.addView(breadcrumbScroll);
+
         pathLabel = new TextView(this);
         pathLabel.setTextSize(13);
         pathLabel.setTextColor(Color.DKGRAY);
         pathLabel.setPadding(0, dp(4), 0, dp(8));
         root.addView(pathLabel);
 
+        rootsColumn = new LinearLayout(this);
+        rootsColumn.setOrientation(LinearLayout.VERTICAL);
+        rootsScroll = new ScrollView(this);
+        rootsScroll.addView(rootsColumn, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(rootsScroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
         listView = new ListView(this);
+        listView.setVisibility(View.GONE);
         root.addView(listView, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
@@ -77,7 +111,11 @@ public class FolderPickerActivity extends Activity {
         hereButton = new Button(this);
         hereButton.setText(T.t("Сохранить сюда", "Buraya saxla", "Save here"));
         hereButton.setAllCaps(false);
-        hereButton.setEnabled(false);
+        hereButton.setTextColor(Color.WHITE);
+        hereButton.setTypeface(hereButton.getTypeface(), android.graphics.Typeface.BOLD);
+        hereButton.setBackground(UiStyle.volumetricDrawable(UiStyle.STORAGE_CARD_COLOR, dp(14), dp(1)));
+        if (Build.VERSION.SDK_INT >= 21) hereButton.setElevation(dp(8));
+        setHereButtonEnabled(false);
         hereButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -120,6 +158,11 @@ public class FolderPickerActivity extends Activity {
                 onEntryClicked(position);
             }
         });
+    }
+
+    private void setHereButtonEnabled(boolean enabled) {
+        hereButton.setEnabled(enabled);
+        hereButton.setAlpha(enabled ? 1f : 0.4f);
     }
 
     /**
@@ -186,29 +229,110 @@ public class FolderPickerActivity extends Activity {
         return f;
     }
 
+    private boolean isPrimaryRoot(File r) {
+        File primary = Environment.getExternalStorageDirectory();
+        return primary != null && r.getAbsolutePath().equals(primary.getAbsolutePath());
+    }
+
+    /** Короткое название корня для карточки/крошки — тот же термин, что уже утверждён
+     * рецензентом внутри длинной строки списка (просто без эмодзи, двоеточия и пути). */
+    private String rootShortLabel(File r) {
+        return isPrimaryRoot(r)
+                ? T.t("Внутр. память", "Daxili yaddaş", "Internal storage")
+                : T.t("Флешка", "Xarici yaddaş", "Flash drive");
+    }
+
     private void showRootList() {
         atRootList = true;
         current = null;
-        hereButton.setEnabled(false);
+        setHereButtonEnabled(false);
+        breadcrumbScroll.setVisibility(View.GONE);
+        pathLabel.setVisibility(View.VISIBLE);
         pathLabel.setText(T.t("Выберите внутреннюю память или флешку", "Daxili yaddaşı və ya fleş kartı seçin", "Choose internal storage or a flash drive"));
-        File primary = Environment.getExternalStorageDirectory();
-        List<String> labels = new ArrayList<>();
-        for (File r : roots) {
-            boolean isPrimary = primary != null && r.getAbsolutePath().equals(primary.getAbsolutePath());
-            labels.add(String.format(isPrimary
-                    ? T.t("\uD83D\uDCF1 Внутр. память: %1$s", "\uD83D\uDCF1 Daxili yaddaş: %1$s",
-                            "\uD83D\uDCF1 Internal storage: %1$s")
-                    : T.t("\uD83D\uDD0C Флешка: %1$s", "\uD83D\uDD0C Xarici yaddaş: %1$s",
-                            "\uD83D\uDD0C Flash drive: %1$s"), r.getAbsolutePath()));
+        listView.setVisibility(View.GONE);
+        rootsScroll.setVisibility(View.VISIBLE);
+        buildRootCards();
+    }
+
+    private void buildRootCards() {
+        rootsColumn.removeAllViews();
+        int gap = dp(8);
+        for (int i = 0; i < roots.size(); i += 2) {
+            LinearLayout rowLayout = new LinearLayout(this);
+            rowLayout.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            if (i > 0) rowLp.topMargin = gap;
+
+            final File r1 = roots.get(i);
+            View card1 = buildRootCard(r1);
+            LinearLayout.LayoutParams lp1 = (i + 1 < roots.size())
+                    ? new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    : new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rowLayout.addView(card1, lp1);
+
+            if (i + 1 < roots.size()) {
+                View card2 = buildRootCard(roots.get(i + 1));
+                LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                lp2.leftMargin = gap;
+                rowLayout.addView(card2, lp2);
+            }
+            rootsColumn.addView(rowLayout, rowLp);
         }
-        listView.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, labels));
+    }
+
+    private View buildRootCard(final File r) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        int pad = dp(14);
+        card.setPadding(pad, pad, pad, pad);
+        card.setBackground(UiStyle.volumetricDrawable(UiStyle.STORAGE_CARD_COLOR, dp(14), dp(1)));
+        if (Build.VERSION.SDK_INT >= 21) card.setElevation(dp(4));
+        card.setClickable(true);
+        card.setFocusable(true);
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showDir(r);
+            }
+        });
+
+        TextView icon = new TextView(this);
+        icon.setText(isPrimaryRoot(r) ? "\uD83D\uDCF1" : "\uD83D\uDD0C");
+        icon.setTextSize(26);
+        icon.setGravity(Gravity.CENTER);
+        card.addView(icon);
+
+        TextView label = new TextView(this);
+        label.setText(rootShortLabel(r));
+        label.setTextColor(Color.WHITE);
+        label.setTypeface(label.getTypeface(), android.graphics.Typeface.BOLD);
+        label.setTextSize(14);
+        label.setGravity(Gravity.CENTER);
+        label.setPadding(0, dp(4), 0, 0);
+        card.addView(label);
+
+        TextView sub = new TextView(this);
+        sub.setText(String.format(T.t("%1$s свободно", "Boş yer: %1$s", "%1$s free"), fmtSize(r.getFreeSpace())));
+        sub.setTextColor(Color.argb(220, 255, 255, 255));
+        sub.setTextSize(11);
+        sub.setGravity(Gravity.CENTER);
+        card.addView(sub);
+
+        return card;
     }
 
     private void showDir(File dir) {
         atRootList = false;
         current = dir;
-        hereButton.setEnabled(true);
-        pathLabel.setText(dir.getAbsolutePath());
+        setHereButtonEnabled(true);
+        rootsScroll.setVisibility(View.GONE);
+        pathLabel.setVisibility(View.GONE);
+        listView.setVisibility(View.VISIBLE);
+        buildBreadcrumbs(dir);
 
         shownDirs = new ArrayList<>();
         File[] kids = dir.listFiles();
@@ -222,17 +346,71 @@ public class FolderPickerActivity extends Activity {
             }
         });
 
-        List<String> labels = new ArrayList<>();
-        labels.add(T.t("\u2B06\uFE0F .. (назад)", "\u2B06\uFE0F .. (geriyə)", "\u2B06\uFE0F .. (back)"));
-        for (File k : shownDirs) labels.add("\uD83D\uDCC1 " + k.getName());
-        listView.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, labels));
+        listView.setAdapter(new DirRowAdapter());
+    }
+
+    /** Корень, под которым лежит dir (самый длинный совпадающий путь из roots), либо null. */
+    private File ownerRoot(File dir) {
+        File best = null;
+        for (File r : roots) {
+            if (dir.getAbsolutePath().equals(r.getAbsolutePath())
+                    || dir.getAbsolutePath().startsWith(r.getAbsolutePath() + File.separator)) {
+                if (best == null || r.getAbsolutePath().length() > best.getAbsolutePath().length()) best = r;
+            }
+        }
+        return best;
+    }
+
+    private void buildBreadcrumbs(File dir) {
+        breadcrumbRow.removeAllViews();
+        breadcrumbScroll.setVisibility(View.VISIBLE);
+
+        File owner = ownerRoot(dir);
+        final List<File> chain = new ArrayList<>();
+        if (owner != null) {
+            chain.add(owner);
+            String rel = dir.getAbsolutePath().substring(owner.getAbsolutePath().length());
+            File acc = owner;
+            for (String part : rel.split(File.separator)) {
+                if (part.isEmpty()) continue;
+                acc = new File(acc, part);
+                chain.add(acc);
+            }
+        } else {
+            chain.add(dir);
+        }
+
+        for (int i = 0; i < chain.size(); i++) {
+            final File node = chain.get(i);
+            boolean isRootSeg = owner != null && i == 0;
+            TextView seg = new TextView(this);
+            seg.setText(isRootSeg ? rootShortLabel(node) : node.getName());
+            seg.setTextSize(12);
+            boolean isLast = i == chain.size() - 1;
+            seg.setTextColor(isLast ? Color.DKGRAY : getResources().getColor(android.R.color.holo_blue_dark));
+            seg.setPadding(dp(2), dp(2), dp(2), dp(2));
+            if (!isLast) {
+                seg.setClickable(true);
+                seg.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        if (roots.contains(node)) showRootList();
+                        else showDir(node);
+                    }
+                });
+            }
+            breadcrumbRow.addView(seg);
+            if (!isLast) {
+                TextView sep = new TextView(this);
+                sep.setText(" \u203A ");
+                sep.setTextSize(12);
+                sep.setTextColor(Color.GRAY);
+                breadcrumbRow.addView(sep);
+            }
+        }
     }
 
     private void onEntryClicked(int position) {
-        if (atRootList) {
-            showDir(roots.get(position));
-            return;
-        }
         if (position == 0) {
             // ".." — назад: если текущая папка сама является одним из корней, уходим к списку корней
             if (roots.contains(current)) {
@@ -246,6 +424,76 @@ public class FolderPickerActivity extends Activity {
         }
         File kid = shownDirs.get(position - 1);
         showDir(kid);
+    }
+
+    /** Строка списка: иконка + имя + шеврон (кроме ".." — там без шеврона). */
+    private class DirRowAdapter extends BaseAdapter {
+        @Override
+        public int getCount() {
+            return shownDirs.size() + 1;
+        }
+
+        @Override
+        public Object getItem(int position) {
+            return position == 0 ? null : shownDirs.get(position - 1);
+        }
+
+        @Override
+        public long getItemId(int position) {
+            return position;
+        }
+
+        @Override
+        public View getView(int position, View convertView, ViewGroup parent) {
+            LinearLayout row = new LinearLayout(FolderPickerActivity.this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            int vpad = dp(12), hpad = dp(8);
+            row.setPadding(hpad, vpad, hpad, vpad);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    onEntryClicked(position);
+                }
+            });
+
+            TextView icon = new TextView(FolderPickerActivity.this);
+            icon.setTextSize(18);
+            icon.setPadding(0, 0, dp(10), 0);
+
+            TextView name = new TextView(FolderPickerActivity.this);
+            name.setTextSize(15);
+
+            boolean isBack = position == 0;
+            icon.setText(isBack ? "\u2B06\uFE0F" : "\uD83D\uDCC1");
+            name.setText(isBack
+                    ? T.t(".. (назад)", ".. (geriyə)", ".. (back)")
+                    : shownDirs.get(position - 1).getName());
+
+            row.addView(icon);
+            row.addView(name, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            if (!isBack) {
+                TextView chevron = new TextView(FolderPickerActivity.this);
+                chevron.setText("\u203A");
+                chevron.setTextSize(16);
+                chevron.setTextColor(Color.GRAY);
+                row.addView(chevron);
+            }
+
+            return row;
+        }
+    }
+
+    private static String fmtSize(long b) {
+        if (b < 1024) return b + " " + T.t("Б", "B", "B");
+        if (b < 1024L * 1024) {
+            return String.format(Locale.US, "%.1f ", b / 1024.0) + T.t("КБ", "KB", "KB");
+        }
+        if (b < 1024L * 1024 * 1024) {
+            return String.format(Locale.US, "%.1f ", b / 1048576.0) + T.t("МБ", "MB", "MB");
+        }
+        return String.format(Locale.US, "%.2f ", b / 1073741824.0) + T.t("ГБ", "GB", "GB");
     }
 
     private int dp(int v) {
