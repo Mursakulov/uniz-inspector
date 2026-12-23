@@ -16,23 +16,26 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import java.io.File;
 import java.io.IOException;
 import java.security.SecureRandom;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
  * Экран "Отправить на телефон" — поднимает маленький HTTP-сервер ({@link SendToPhoneServer}),
- * раздающий уже скачанные с регистратора файлы (см. {@code EXTRA_DIR}) телефону по Wi-Fi.
- * Показывает QR-код (как в PhoneDrop, только магнитола тут не принимает, а отдаёт файлы) —
- * предполагается та же сеть, что уже используется для ADB (магнитола подключена к хотспоту
- * телефона).
+ * который отдаёт телефону файлы прямо с регистратора (без сохранения на магнитоле — см.
+ * {@link SendToPhoneServer}). Список файлов приходит из {@code MainActivity} тремя
+ * параллельными массивами ({@code EXTRA_NAMES}/{@code EXTRA_PATHS}/{@code EXTRA_SIZES}), экран
+ * поднимает сервер и показывает QR сразу же, без какой-либо подготовительной загрузки — как
+ * в PhoneDrop, только магнитола тут не принимает, а отдаёт файлы.
  */
 public class SendToPhoneActivity extends Activity {
-    static final String EXTRA_DIR = "dir";
+    static final String EXTRA_NAMES = "names";
+    static final String EXTRA_PATHS = "paths";
+    static final String EXTRA_SIZES = "sizes";
 
     private SendToPhoneServer server;
-    private File dir;
+    private List<DvrClient.FileInfo> files;
     private String token;
 
     private ImageView qrView;
@@ -55,8 +58,19 @@ public class SendToPhoneActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         T.init(this);
-        String path = getIntent().getStringExtra(EXTRA_DIR);
-        dir = path != null ? new File(path) : null;
+        String[] names = getIntent().getStringArrayExtra(EXTRA_NAMES);
+        String[] paths = getIntent().getStringArrayExtra(EXTRA_PATHS);
+        long[] sizes = getIntent().getLongArrayExtra(EXTRA_SIZES);
+        files = new ArrayList<>();
+        if (names != null && paths != null) {
+            for (int i = 0; i < names.length && i < paths.length; i++) {
+                DvrClient.FileInfo f = new DvrClient.FileInfo();
+                f.fileName = names[i];
+                f.filePath = paths[i];
+                f.fileSize = (sizes != null && i < sizes.length) ? sizes[i] : -1;
+                files.add(f);
+            }
+        }
         token = randomToken();
 
         ScrollView scroll = new ScrollView(this);
@@ -114,21 +128,20 @@ public class SendToPhoneActivity extends Activity {
         setContentView(scroll);
         TopInset.apply(page);
 
-        if (dir == null || !dir.isDirectory()) {
+        if (files.isEmpty()) {
             statusView.setText(T.t("Нет файлов для отправки.", "Göndəriləcək fayl yoxdur.",
                     "No files to send."));
             return;
         }
-        File[] files = dir.listFiles();
-        totalCount = files == null ? 0 : files.length;
+        totalCount = files.size();
         sentCount = 0;
         updateFilesText();
 
-        server = new SendToPhoneServer(dir, token, new SendToPhoneServer.Listener() {
+        server = new SendToPhoneServer(files, token, new SendToPhoneServer.Listener() {
             @Override
             public void onFileSent(final String name, final long size) {
-                // Память на магнитоле маленькая — файл уже удалён сервером сразу после отправки
-                // (см. SendToPhoneServer.serveFile); здесь только обновляем счётчик на экране.
+                // Файл шёл напрямую с регистратора в сокет телефона — на магнитоле ничего не
+                // лежало и удалять нечего, здесь только обновляем счётчик на экране.
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
@@ -150,15 +163,15 @@ public class SendToPhoneActivity extends Activity {
     private void updateFilesText() {
         if (sentCount >= totalCount && totalCount > 0) {
             filesView.setText(String.format(T.t(
-                    "Отправлено и удалено с магнитолы: %1$d из %2$d. Можно закрыть это окно.",
-                    "Göndərildi və maqnitoladan silindi: %1$d/%2$d. Bu pəncərəni bağlaya bilərsiniz.",
-                    "Sent and deleted from the head unit: %1$d of %2$d. You can close this screen."),
+                    "Отправлено: %1$d из %2$d. Можно закрыть это окно.",
+                    "Göndərildi: %1$d/%2$d. Bu pəncərəni bağlaya bilərsiniz.",
+                    "Sent: %1$d of %2$d. You can close this screen."),
                     sentCount, totalCount));
         } else {
             filesView.setText(String.format(T.t(
-                    "Отправлено: %1$d из %2$d (каждый файл удаляется с магнитолы сразу после отправки).",
-                    "Göndərildi: %1$d/%2$d (hər fayl göndərildikdən dərhal sonra maqnitoladan silinir).",
-                    "Sent: %1$d of %2$d (each file is deleted from the head unit immediately after it is sent)."),
+                    "Отправлено: %1$d из %2$d (файлы идут напрямую с регистратора, не сохраняясь на магнитоле).",
+                    "Göndərildi: %1$d/%2$d (fayllar birbaşa videoqeydediciden gəlir, maqnitolada saxlanmır).",
+                    "Sent: %1$d of %2$d (files stream straight from the DVR, nothing is stored on the head unit)."),
                     sentCount, totalCount));
         }
     }
@@ -180,8 +193,6 @@ public class SendToPhoneActivity extends Activity {
     protected void onDestroy() {
         super.onDestroy();
         if (server != null) server.stop();
-        // Файлы, подготовленные для отправки, — временные, после закрытия экрана больше не нужны.
-        if (dir != null) deleteRecursive(dir);
     }
 
     private void refreshUi() {
@@ -215,17 +226,6 @@ public class SendToPhoneActivity extends Activity {
             sb.append(alphabet.charAt(r.nextInt(alphabet.length())));
         }
         return sb.toString();
-    }
-
-    private static void deleteRecursive(File f) {
-        if (f.isDirectory()) {
-            File[] children = f.listFiles();
-            if (children != null) {
-                for (File c : children) deleteRecursive(c);
-            }
-        }
-        //noinspection ResultOfMethodCallIgnored
-        f.delete();
     }
 
     private LinearLayout.LayoutParams matchWrap() {

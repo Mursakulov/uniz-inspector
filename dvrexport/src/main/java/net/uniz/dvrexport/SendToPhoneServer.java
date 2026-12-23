@@ -1,8 +1,6 @@
 package net.uniz.dvrexport;
 
 import java.io.BufferedInputStream;
-import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -11,7 +9,11 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
@@ -20,21 +22,25 @@ import java.util.concurrent.ThreadFactory;
 
 /**
  * Маленький HTTP-сервер "раздачи" файлов на телефон — обратная задача по отношению к PhoneDrop
- * (там телефон ЗАГРУЖАЕТ файлы НА магнитолу; здесь магнитола ОТДАЁТ уже скачанные с
- * регистратора файлы телефону). Чистая Java (как и PhoneDrop/FileReceiverServer), только GET,
- * без приёма файлов — раздаём статику из одной локальной папки (`dir`), токен в query ?k=.
+ * (там телефон ЗАГРУЖАЕТ файлы НА магнитолу; здесь магнитола ОТДАЁТ файлы телефону). Чистая
+ * Java (как и PhoneDrop/FileReceiverServer), только GET, без приёма файлов.
+ * <p>
+ * Файлы НЕ сохраняются на магнитоле: по каждому запросу {@code /get} сервер на лету открывает
+ * соединение к самому регистратору ({@link DvrClient#openStream}) и перекачивает байты тела
+ * напрямую в сокет телефона — магнитола работает чистым туннелем (регистратор → магнитола →
+ * телефон), без промежуточного файла на диске.
  *
  * GET /?k=TOKEN               -> HTML-страница со списком файлов и ссылками на скачивание
- * GET /get?k=TOKEN&n=NAME     -> отдаёт содержимое файла NAME из dir как attachment
+ * GET /get?k=TOKEN&n=NAME     -> перекачивает файл NAME напрямую с регистратора как attachment
  */
 final class SendToPhoneServer {
 
-    /** Уведомляет о том, что файл полностью передан телефону и удалён с магнитолы. */
+    /** Уведомляет о том, что файл полностью перекачан на телефон. */
     interface Listener {
         void onFileSent(String name, long size);
     }
 
-    private final File dir;
+    private final List<DvrClient.FileInfo> files;
     private final String token;
     private final Listener listener;
 
@@ -46,8 +52,8 @@ final class SendToPhoneServer {
     // Локализованные тексты для HTML-страниц сервера: класс чистый Java без Context, но T.t(...)
     // не нуждается в Context (язык хранится в статическом поле), так что строки берутся напрямую,
     // как и в остальном приложении — так же, как в PhoneDrop (T.java).
-    SendToPhoneServer(File dir, String token, Listener listener) {
-        this.dir = dir;
+    SendToPhoneServer(List<DvrClient.FileInfo> files, String token, Listener listener) {
+        this.files = files;
         this.token = token;
         this.listener = listener;
     }
@@ -201,36 +207,36 @@ final class SendToPhoneServer {
     }
 
     private String indexHtml() {
-        File[] files = dir.listFiles();
+        List<DvrClient.FileInfo> list = new ArrayList<>(files);
         StringBuilder sb = new StringBuilder();
         sb.append("<!DOCTYPE html><html><head><meta charset=\"utf-8\">")
                 .append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head>")
                 .append("<body style=\"font-family:sans-serif;padding:16px\">")
                 .append("<h3>UNI-Z DVR Export</h3>");
-        if (files == null || files.length == 0) {
+        if (list.isEmpty()) {
             sb.append("<p>").append(escapeHtml(T.t("Файлов нет.", "Fayl yoxdur.", "No files.")))
                     .append("</p>");
         } else {
-            java.util.Arrays.sort(files, new java.util.Comparator<File>() {
+            Collections.sort(list, new Comparator<DvrClient.FileInfo>() {
                 @Override
-                public int compare(File a, File b) {
-                    return a.getName().compareToIgnoreCase(b.getName());
+                public int compare(DvrClient.FileInfo a, DvrClient.FileInfo b) {
+                    return a.fileName.compareToIgnoreCase(b.fileName);
                 }
             });
             sb.append("<ul style=\"list-style:none;padding:0\">");
-            for (File f : files) {
+            for (DvrClient.FileInfo f : list) {
                 String enc;
                 try {
-                    enc = URLEncoder.encode(f.getName(), "UTF-8");
+                    enc = URLEncoder.encode(f.fileName, "UTF-8");
                 } catch (Exception e) {
-                    enc = f.getName();
+                    enc = f.fileName;
                 }
                 sb.append("<li style=\"margin:10px 0;padding:10px;background:#f2f2f5;border-radius:8px\">")
                         .append("<a style=\"text-decoration:none;color:#2170d4;font-weight:bold\" href=\"/get?k=")
                         .append(token).append("&n=").append(enc).append("\" download=\"")
-                        .append(escapeHtml(f.getName())).append("\">\u2b07\ufe0f ").append(escapeHtml(f.getName()))
+                        .append(escapeHtml(f.fileName)).append("\">\u2b07\ufe0f ").append(escapeHtml(f.fileName))
                         .append("</a><br><span style=\"color:#777;font-size:13px\">")
-                        .append(humanSize(f.length())).append("</span></li>");
+                        .append(humanSize(f.fileSize)).append("</span></li>");
             }
             sb.append("</ul>");
         }
@@ -243,38 +249,51 @@ final class SendToPhoneServer {
             respond(out, 400, "text/plain; charset=utf-8", "no name".getBytes("UTF-8"));
             return;
         }
-        String name = FileReceiverStyleSanitize.sanitizeName(rawName);
-        File f = new File(dir, name);
-        if (!f.exists() || !f.isFile() || !f.getParentFile().equals(dir)) {
+        DvrClient.FileInfo target = null;
+        for (DvrClient.FileInfo f : files) {
+            if (f.fileName.equals(rawName)) {
+                target = f;
+                break;
+            }
+        }
+        if (target == null) {
             respond(out, 404, "text/plain; charset=utf-8", "Файл не найден".getBytes("UTF-8"));
             return;
         }
-        String contentType = guessContentType(name);
-        long size = f.length();
-        String head = "HTTP/1.1 200 OK\r\n"
-                + "Content-Type: " + contentType + "\r\n"
-                + "Content-Length: " + size + "\r\n"
-                + "Content-Disposition: attachment; filename=\"" + name.replace("\"", "") + "\"\r\n"
-                + "Cache-Control: no-store\r\n"
-                + "Connection: close\r\n\r\n";
-        out.write(head.getBytes("ISO-8859-1"));
-        InputStream fin = new FileInputStream(f);
+
+        DvrClient.RemoteStream remote;
         try {
+            remote = DvrClient.openStream(target.filePath);
+        } catch (IOException e) {
+            respond(out, 502, "text/plain; charset=utf-8",
+                    ("Регистратор недоступен: " + e.getMessage()).getBytes("UTF-8"));
+            return;
+        }
+        try {
+            String contentType = guessContentType(target.fileName);
+            long size = remote.contentLength >= 0 ? remote.contentLength : target.fileSize;
+            StringBuilder head = new StringBuilder();
+            head.append("HTTP/1.1 200 OK\r\n")
+                    .append("Content-Type: ").append(contentType).append("\r\n");
+            if (size >= 0) head.append("Content-Length: ").append(size).append("\r\n");
+            head.append("Content-Disposition: attachment; filename=\"")
+                    .append(target.fileName.replace("\"", "")).append("\"\r\n")
+                    .append("Cache-Control: no-store\r\n")
+                    .append("Connection: close\r\n\r\n");
+            out.write(head.toString().getBytes("ISO-8859-1"));
+
             byte[] buf = new byte[65536];
             int n;
-            while ((n = fin.read(buf)) != -1) {
+            long written = 0;
+            while ((n = remote.in.read(buf)) != -1) {
                 out.write(buf, 0, n);
+                written += n;
             }
+            out.flush();
+            if (listener != null) listener.onFileSent(target.fileName, written);
         } finally {
-            fin.close();
+            remote.close();
         }
-        out.flush();
-        // Память на магнитоле маленькая, видео весят много — как только файл целиком ушёл на
-        // телефон (дочитали до конца без IOException), сразу удаляем его с магнитолы, не
-        // дожидаясь закрытия экрана "Отправить на телефон".
-        //noinspection ResultOfMethodCallIgnored
-        f.delete();
-        if (listener != null) listener.onFileSent(name, size);
     }
 
     private static String guessContentType(String name) {
@@ -337,7 +356,8 @@ final class SendToPhoneServer {
 
     private static void respond(OutputStream out, int status, String contentType, byte[] body) throws IOException {
         String reason = status == 200 ? "OK" : status == 403 ? "Forbidden"
-                : status == 404 ? "Not Found" : status == 405 ? "Method Not Allowed" : "Status";
+                : status == 404 ? "Not Found" : status == 405 ? "Method Not Allowed"
+                : status == 502 ? "Bad Gateway" : "Status";
         String head = "HTTP/1.1 " + status + " " + reason + "\r\n"
                 + "Content-Type: " + contentType + "\r\n"
                 + "Content-Length: " + body.length + "\r\n"
@@ -346,23 +366,5 @@ final class SendToPhoneServer {
         out.write(head.getBytes("ISO-8859-1"));
         out.write(body);
         out.flush();
-    }
-
-    /** Та же санитизация имени файла, что в PhoneDrop (FileReceiverServer.sanitizeName). */
-    private static final class FileReceiverStyleSanitize {
-        static String sanitizeName(String raw) {
-            String s = raw == null ? "" : raw;
-            int cut = Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\'));
-            if (cut >= 0) s = s.substring(cut + 1);
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < s.length(); i++) {
-                char ch = s.charAt(i);
-                if (ch < 32 || ch == 127 || "<>:\"|?*".indexOf(ch) >= 0) sb.append('_');
-                else sb.append(ch);
-            }
-            s = sb.toString().trim();
-            while (s.startsWith(".")) s = s.substring(1).trim();
-            return s.length() == 0 ? "file" : s;
-        }
     }
 }

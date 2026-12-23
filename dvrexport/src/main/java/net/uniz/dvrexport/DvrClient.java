@@ -349,6 +349,74 @@ final class DvrClient {
         downloadGet(file.filePath, dest, progress);
     }
 
+    /**
+     * Открытое соединение с регистратором, из которого можно читать тело файла напрямую —
+     * для "Отправить на телефон" без промежуточного сохранения на магнитоле (чистый туннель
+     * регистратор → магнитола → телефон). Вызывающий код обязан вызвать {@link #close()} после
+     * того, как дочитал до конца (или прервался из-за ошибки).
+     */
+    static final class RemoteStream {
+        final Socket socket;
+        final InputStream in;
+        final long contentLength; // -1, если сервер не прислал Content-Length
+
+        RemoteStream(Socket socket, InputStream in, long contentLength) {
+            this.socket = socket;
+            this.in = in;
+            this.contentLength = contentLength;
+        }
+
+        void close() {
+            try {
+                socket.close();
+            } catch (IOException ignored) {
+            }
+        }
+    }
+
+    /**
+     * Открывает GET-соединение к filePath и возвращает поток тела ответа как есть, БЕЗ чтения
+     * его в файл или в память — байты читаются вызывающим кодом по мере необходимости (для
+     * потоковой раздачи телефону через {@link SendToPhoneServer}).
+     */
+    static RemoteStream openStream(String filePath) throws IOException {
+        if (filePath == null || filePath.isEmpty()) throw new IOException("у файла нет filePath");
+        URL u = new URL(filePath.startsWith("http") ? filePath : "http://" + HOST + ":" + FILE_PORT + filePath);
+        String host = u.getHost();
+        int port = u.getPort() > 0 ? u.getPort() : FILE_PORT;
+        String path = u.getFile();
+
+        Socket socket = new Socket();
+        boolean ok = false;
+        try {
+            socket.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
+            socket.setSoTimeout(READ_TIMEOUT_MS);
+
+            StringBuilder req = new StringBuilder();
+            req.append("GET ").append(path).append(" HTTP/1.1\r\n");
+            req.append("Host: ").append(host).append(':').append(port).append("\r\n");
+            req.append("Connection: close\r\n");
+            req.append("\r\n");
+            OutputStream os = socket.getOutputStream();
+            os.write(req.toString().getBytes(StandardCharsets.US_ASCII));
+            os.flush();
+
+            InputStream in = socket.getInputStream();
+            String headerText = readHeaders(in);
+            long contentLength = parseContentLength(headerText);
+            RemoteStream rs = new RemoteStream(socket, in, contentLength);
+            ok = true;
+            return rs;
+        } finally {
+            if (!ok) {
+                try {
+                    socket.close();
+                } catch (IOException ignored) {
+                }
+            }
+        }
+    }
+
     static void downloadGet(String filePath, File dest, Progress progress) throws IOException {
         URL u = new URL(filePath.startsWith("http") ? filePath : "http://" + HOST + ":" + FILE_PORT + filePath);
         String host = u.getHost();

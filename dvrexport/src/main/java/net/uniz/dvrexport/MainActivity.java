@@ -872,73 +872,30 @@ public class MainActivity extends Activity {
 
     /**
      * "Отправить на телефон": сначала скачиваем выбранные файлы с регистратора во временную
-     * папку кэша приложения (та же проверенная загрузка, что и "Сохранить", только в служебную
-     * папку, а не туда, куда укажет пользователь), затем поднимаем {@link SendToPhoneServer} и
-     * показываем QR — идея и механизм (QR + локальный HTTP-сервер по Wi-Fi) взяты из PhoneDrop,
-     * только наоборот: там телефон заливает файлы на магнитолу, здесь магнитола отдаёт файлы
-     * телефону.
+     * файлы на телефон напрямую с регистратора, без сохранения на магнитоле: экран
+     * {@link SendToPhoneActivity} поднимает {@link SendToPhoneServer}, который по каждому
+     * запросу открывает соединение к регистратору и перекачивает байты в сокет телефона —
+     * магнитола выступает чистым туннелем. Поэтому тут нет никакой предварительной загрузки:
+     * список файлов передаётся в экран сразу, и QR появляется мгновенно.
      */
     private void sendSelectedToPhone() {
         final List<DvrClient.FileInfo> toSend = new ArrayList<>(selected);
         if (toSend.isEmpty()) return;
         clearSelectionMode();
-        final File sendDir = new File(getCacheDir(), "send_to_phone");
-        deleteRecursive(sendDir);
-        //noinspection ResultOfMethodCallIgnored
-        sendDir.mkdirs();
-        status.setText(String.format(T.t(
-                "Подготовка к отправке: 0 из %1$d", "Göndərməyə hazırlıq: 0/%1$d",
-                "Preparing to send: 0 of %1$d"), toSend.size()));
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                int ok = 0;
-                final StringBuilder errors = new StringBuilder();
-                for (int i = 0; i < toSend.size(); i++) {
-                    final DvrClient.FileInfo f = toSend.get(i);
-                    final int idx = i + 1;
-                    runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            status.setText(String.format(T.t(
-                                    "Подготовка к отправке %1$d из %2$d: %3$s",
-                                    "Göndərməyə hazırlıq %1$d/%2$d: %3$s",
-                                    "Preparing to send %1$d of %2$d: %3$s"),
-                                    idx, toSend.size(), f.fileName));
-                        }
-                    });
-                    try {
-                        DvrClient.download(f, uniqueName(sendDir, f.fileName), null);
-                        ok++;
-                    } catch (Throwable t) {
-                        errors.append(f.fileName).append(": ").append(t.getMessage()).append("\n");
-                    }
-                }
-                final int okFinal = ok;
-                runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (okFinal == 0) {
-                            status.setText(T.t("Не удалось подготовить файлы для отправки.",
-                                    "Faylları göndərməyə hazırlamaq mümkün olmadı.",
-                                    "Could not prepare the files for sending.") + "\n" + errors);
-                            return;
-                        }
-                        String msg = String.format(T.t(
-                                "Готово: %1$d из %2$d файлов подготовлено.",
-                                "Hazır: %1$d/%2$d fayl hazırlandı.",
-                                "Done: %1$d of %2$d files prepared."), okFinal, toSend.size());
-                        if (errors.length() > 0) {
-                            msg += "\n" + T.t("Ошибки:\n", "Xətalar:\n", "Errors:\n") + errors;
-                        }
-                        status.setText(msg);
-                        Intent i = new Intent(MainActivity.this, SendToPhoneActivity.class);
-                        i.putExtra(SendToPhoneActivity.EXTRA_DIR, sendDir.getAbsolutePath());
-                        startActivity(i);
-                    }
-                });
-            }
-        }).start();
+        String[] names = new String[toSend.size()];
+        String[] paths = new String[toSend.size()];
+        long[] sizes = new long[toSend.size()];
+        for (int i = 0; i < toSend.size(); i++) {
+            DvrClient.FileInfo f = toSend.get(i);
+            names[i] = f.fileName;
+            paths[i] = f.filePath;
+            sizes[i] = f.fileSize;
+        }
+        Intent i = new Intent(MainActivity.this, SendToPhoneActivity.class);
+        i.putExtra(SendToPhoneActivity.EXTRA_NAMES, names);
+        i.putExtra(SendToPhoneActivity.EXTRA_PATHS, paths);
+        i.putExtra(SendToPhoneActivity.EXTRA_SIZES, sizes);
+        startActivity(i);
     }
 
     private static void deleteRecursive(File f) {
