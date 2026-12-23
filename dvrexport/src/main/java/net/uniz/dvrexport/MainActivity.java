@@ -834,14 +834,36 @@ public class MainActivity extends Activity {
         updateSelectionBar();
     }
 
+    /**
+     * БАГ (найден 24.12.2026, тест на телефоне: телефон завис, приложение вылетело, Termux
+     * перезапустился — классическая картина OutOfMemoryError): декодирование превью не
+     * уменьшало картинку. Пока превью с мок-сервера были крошечными синтетическими заглушками
+     * (160x90), это было незаметно. Как только подменили заглушку на настоящий кадр регистратора
+     * в родном разрешении (2560x1920 — по собственной просьбе Ceyhun проверить реальные
+     * пропорции), каждая из ~300 плиток в категории "Все файлы" стала декодироваться в
+     * ПОЛНОРАЗМЕРНЫЙ Bitmap ARGB_8888 — это ~19.6 МБ ОЗУ на один битмап, и все ~300 загружались
+     * почти одновременно при открытии списка (GridLayout внутри ScrollView строит все плитки
+     * сразу, не лениво по мере прокрутки). Телефон не выдержал ни один реальный тест превью не
+     * привёл бы к такому — так что это не проблема мок-данных, это реальная дыра в коде, которая
+     * вылезла бы и на магнитоле, если бы её собственные превью с регистратора когда-нибудь
+     * оказались крупнее ожидаемого.
+     *
+     * Фикс — по стандартному рецепту Android (inJustDecodeBounds + inSampleSize): сначала узнаём
+     * реальные размеры картинки БЕЗ её декодирования в память, считаем во сколько раз его нужно
+     * уменьшить, чтобы оно было не крупнее размера самой плитки, и только потом декодируем уже
+     * уменьшенную версию. Плюс RGB_565 вместо ARGB_8888 (превью не прозрачные — без альфа-канала),
+     * экономит ещё вдвое. Итог — на плитку уходят десятки-сотни КБ, а не десятки МБ.
+     */
     private void loadThumbnail(final String thumbnailPath, final RectThumbView target) {
         if (thumbnailPath == null || thumbnailPath.isEmpty()) return;
+        final int reqW = dp(THUMB_W_DP);
+        final int reqH = dp(THUMB_H_DP);
         thumbPool.execute(new Runnable() {
             @Override
             public void run() {
                 try {
                     final byte[] bytes = DvrClient.fetchBytes(thumbnailPath);
-                    final Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                    final Bitmap bmp = decodeSampledBitmap(bytes, reqW, reqH);
                     if (bmp == null) return;
                     runOnUiThread(new Runnable() {
                         @Override
@@ -854,6 +876,30 @@ public class MainActivity extends Activity {
                 }
             }
         });
+    }
+
+    private static Bitmap decodeSampledBitmap(byte[] bytes, int reqWidth, int reqHeight) {
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+        opts.inSampleSize = calculateInSampleSize(opts, reqWidth, reqHeight);
+        opts.inJustDecodeBounds = false;
+        opts.inPreferredConfig = Bitmap.Config.RGB_565;
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+    }
+
+    private static int calculateInSampleSize(BitmapFactory.Options options, int reqWidth, int reqHeight) {
+        int height = options.outHeight;
+        int width = options.outWidth;
+        int inSampleSize = 1;
+        if (height > reqHeight || width > reqWidth) {
+            int halfHeight = height / 2;
+            int halfWidth = width / 2;
+            while ((halfHeight / inSampleSize) >= reqHeight && (halfWidth / inSampleSize) >= reqWidth) {
+                inSampleSize *= 2;
+            }
+        }
+        return inSampleSize;
     }
 
     // ---------------------------------------------------------------- "Сохранить": папка или телефон
