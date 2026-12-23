@@ -97,6 +97,14 @@ public class MainActivity extends Activity {
     private final ExecutorService thumbPool = Executors.newFixedThreadPool(2);
     private int columnCount = 4;
 
+    // Размер плитки превью — ориентир, собранный 23.12 по фото заводского родного приложения
+    // (сайдбар ~20% ширины экрана, 5 колонок) и по реальному кадру регистратора (ffprobe:
+    // 2560x1920, ровно 4:3): на экране магнитолы 1920x1080dp при этих размерах автосетка сама
+    // даёт ~5 колонок, без хардкода их числа (см. columnCount ниже — голое деление, без границ).
+    private static final int THUMB_W_DP = 300;
+    private static final int THUMB_H_DP = 225; // 300 * 3/4 — тот же 4:3, что у реального кадра
+    private static final int TILE_GAP_DP = 12;
+
     /** Переживает пересоздание Activity при повороте экрана (см. onRetainNonConfigurationInstance). */
     private static final class RetainedState {
         int[] dirTypes;
@@ -133,7 +141,13 @@ public class MainActivity extends Activity {
         int screenWidthDp = (int) (getResources().getDisplayMetrics().widthPixels
                 / getResources().getDisplayMetrics().density);
         int contentWidthDp = (int) (screenWidthDp * 0.73f);
-        columnCount = Math.max(3, Math.min(6, contentWidthDp / 170));
+        // Было: Math.max(3, Math.min(6, contentWidthDp / 170)) — результат деления насильно
+        // зажимался в диапазон 3-6 колонок, что прямо противоречило цели (на узком экране могло
+        // ужимать плитки мельче желаемого размера лишь бы набрать минимум 3, на широком — обрезать
+        // до 6 и оставлять неиспользованное место). Теперь — голое деление без границ: сколько
+        // плиток реально влезает по их целевому размеру, столько и показываем (минимум естественно
+        // 1, а не 3; максимума нет вообще).
+        columnCount = Math.max(1, contentWidthDp / (THUMB_W_DP + TILE_GAP_DP));
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.HORIZONTAL);
@@ -396,17 +410,61 @@ public class MainActivity extends Activity {
         b.setPadding(dp(10), dp(10), dp(10), dp(10));
         b.setTextColor(Color.WHITE);
         b.setTypeface(b.getTypeface(), android.graphics.Typeface.BOLD);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(color);
-        bg.setCornerRadius(dp(14));
-        b.setBackground(bg);
-        if (Build.VERSION.SDK_INT >= 21) b.setElevation(dp(5));
+        b.setBackground(volumetricButtonDrawable(color));
+        // Было dp(5) — с плоской заливкой тень была единственным намёком на объём. Теперь заливка
+        // сама объёмная (см. ниже), но тень тоже усилена — по фото-мокапам Ceyhun выбрал вариант
+        // "B" (глянцевый), который был самым выпуклым на вид из трёх (24.12.2026).
+        if (Build.VERSION.SDK_INT >= 21) b.setElevation(dp(8));
         b.setOnClickListener(l);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(8);
         b.setLayoutParams(lp);
         return b;
+    }
+
+    /**
+     * "Объёмная" (не плоская) заливка кнопки категории папок — по пожеланию Ceyhun (23-24.12):
+     * прежний вариант был один сплошной цвет + лёгкая тень (elevation) — аккуратно, но плоско,
+     * как он и указал ("красивые, но не объёмные"). Прислал три мокапа-варианта (A — неоморфный,
+     * B — глянцевый/выпуклый, C — плоский с усиленной тенью), выбрал B. Реализовано как два слоя:
+     * базовый вертикальный градиент (светлее сверху -> темнее снизу, имитирует выпуклую
+     * поверхность) с тёмной окантовкой-фаской по краю, и поверх — полупрозрачный блик у верхнего
+     * края (затухающий к середине), как специфический блик на глянцевой кнопке в мокапе B.
+     */
+    private android.graphics.drawable.Drawable volumetricButtonDrawable(int color) {
+        int radius = dp(14);
+
+        GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{lighten(color, 0.45f), color, darken(color, 0.30f)});
+        base.setCornerRadius(radius);
+        base.setStroke(dp(1), darken(color, 0.45f));
+
+        GradientDrawable sheen = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.argb(90, 255, 255, 255), Color.argb(0, 255, 255, 255),
+                        Color.argb(0, 255, 255, 255)});
+        sheen.setCornerRadius(radius);
+
+        return new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[]{base, sheen});
+    }
+
+    private static int lighten(int color, float amt) {
+        float r = Color.red(color) + (255 - Color.red(color)) * amt;
+        float g = Color.green(color) + (255 - Color.green(color)) * amt;
+        float b = Color.blue(color) + (255 - Color.blue(color)) * amt;
+        return Color.rgb(clamp255(r), clamp255(g), clamp255(b));
+    }
+
+    private static int darken(int color, float amt) {
+        float r = Color.red(color) * (1 - amt);
+        float g = Color.green(color) * (1 - amt);
+        float b = Color.blue(color) * (1 - amt);
+        return Color.rgb(clamp255(r), clamp255(g), clamp255(b));
+    }
+
+    private static int clamp255(float v) {
+        return Math.max(0, Math.min(255, Math.round(v)));
     }
 
     private static String fmtSize(long b) {
@@ -626,11 +684,12 @@ public class MainActivity extends Activity {
     }
 
     private View tile(final DvrClient.FileInfo f) {
-        int thumbSize = dp(132);
+        int thumbW = dp(THUMB_W_DP);
+        int thumbH = dp(THUMB_H_DP);
         FrameLayout box = new FrameLayout(this);
         GridLayout.LayoutParams glp = new GridLayout.LayoutParams();
-        glp.width = thumbSize + dp(12);
-        glp.height = thumbSize + dp(34);
+        glp.width = thumbW + dp(TILE_GAP_DP);
+        glp.height = thumbH + dp(34);
         box.setLayoutParams(glp);
         box.setPadding(dp(6), dp(6), dp(6), dp(6));
 
@@ -638,8 +697,8 @@ public class MainActivity extends Activity {
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER_HORIZONTAL);
 
-        final CircleThumbView thumb = new CircleThumbView(this);
-        LinearLayout.LayoutParams thumbLp = new LinearLayout.LayoutParams(thumbSize, thumbSize);
+        final RectThumbView thumb = new RectThumbView(this);
+        LinearLayout.LayoutParams thumbLp = new LinearLayout.LayoutParams(thumbW, thumbH);
         thumb.setLayoutParams(thumbLp);
         String when = f.createTime > 0 ? TIME_FMT.format(new Date(f.createTime)) : "";
         thumb.setTimeText(when);
@@ -667,15 +726,39 @@ public class MainActivity extends Activity {
                     toggleSelection(f);
                     return;
                 }
-                if (f.dirType == DvrClient.DIR_PHOTO) {
+                // Свайп влево/вправо внутри просмотрщика (PhotoViewActivity/PlayerActivity)
+                // листает ТОЛЬКО файлы того же типа (фото отдельно от видео) из текущего
+                // загруженного списка (lastFiles — он же тот, что сейчас на экране), в том же
+                // порядке, в котором плитки отрисованы (сортировка по времени, см. showFiles()).
+                boolean isPhoto = f.dirType == DvrClient.DIR_PHOTO;
+                List<DvrClient.FileInfo> sameType = new ArrayList<>();
+                int startIndex = 0;
+                if (lastFiles != null) {
+                    for (DvrClient.FileInfo other : lastFiles) {
+                        boolean otherIsPhoto = other.dirType == DvrClient.DIR_PHOTO;
+                        if (otherIsPhoto != isPhoto) continue;
+                        if (other == f) startIndex = sameType.size();
+                        sameType.add(other);
+                    }
+                }
+                int n = sameType.size();
+                String[] names = new String[n];
+                String[] urls = new String[n];
+                for (int k = 0; k < n; k++) {
+                    names[k] = sameType.get(k).fileName;
+                    urls[k] = sameType.get(k).filePath;
+                }
+                if (isPhoto) {
                     Intent i = new Intent(MainActivity.this, PhotoViewActivity.class);
-                    i.putExtra(PhotoViewActivity.EXTRA_URL, f.filePath);
-                    i.putExtra(PhotoViewActivity.EXTRA_NAME, f.fileName);
+                    i.putExtra(PhotoViewActivity.EXTRA_NAMES, names);
+                    i.putExtra(PhotoViewActivity.EXTRA_URLS, urls);
+                    i.putExtra(PhotoViewActivity.EXTRA_START_INDEX, startIndex);
                     startActivity(i);
                 } else {
                     Intent i = new Intent(MainActivity.this, PlayerActivity.class);
-                    i.putExtra(PlayerActivity.EXTRA_URL, f.filePath);
-                    i.putExtra(PlayerActivity.EXTRA_NAME, f.fileName);
+                    i.putExtra(PlayerActivity.EXTRA_NAMES, names);
+                    i.putExtra(PlayerActivity.EXTRA_URLS, urls);
+                    i.putExtra(PlayerActivity.EXTRA_START_INDEX, startIndex);
                     startActivity(i);
                 }
             }
@@ -751,7 +834,7 @@ public class MainActivity extends Activity {
         updateSelectionBar();
     }
 
-    private void loadThumbnail(final String thumbnailPath, final CircleThumbView target) {
+    private void loadThumbnail(final String thumbnailPath, final RectThumbView target) {
         if (thumbnailPath == null || thumbnailPath.isEmpty()) return;
         thumbPool.execute(new Runnable() {
             @Override

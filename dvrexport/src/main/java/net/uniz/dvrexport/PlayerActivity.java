@@ -37,14 +37,28 @@ import android.widget.VideoView;
  * прошивке. Вместо этого панель управления написана с нуля как обычные дочерние вью в НАШЕМ ЖЕ
  * окне (FrameLayout поверх VideoView) — тогда перехватывать "назад" просто нечему, кроме самой
  * Activity, и оба обработчика ниже (onBackPressed/dispatchKeyEvent) гарантированно работают.
+ *
+ * Свайп влево/вправо — переход к следующему/предыдущему ролику в текущем списке (задача #22,
+ * 23-24.12.2026, расширено с фото и на видео), без выхода на список файлов. Обычный тап по видео
+ * по-прежнему показывает/прячет панель управления (см. SwipeNavHelper.Listener.onTap).
  */
 public class PlayerActivity extends Activity {
+    /** @deprecated оставлено только для совместимости, новый код использует EXTRA_URLS/EXTRA_NAMES */
     public static final String EXTRA_URL = "url";
+    /** @deprecated см. EXTRA_URL */
     public static final String EXTRA_NAME = "name";
+    public static final String EXTRA_URLS = "urls";
+    public static final String EXTRA_NAMES = "names";
+    public static final String EXTRA_START_INDEX = "start_index";
 
     private static final int HIDE_DELAY_MS = 3000;
     private static final int PROGRESS_TICK_MS = 500;
 
+    private String[] urls;
+    private String[] names;
+    private int index;
+
+    private TextView title;
     private VideoView video;
     private LinearLayout controlsBar;
     private Button playPauseBtn;
@@ -85,8 +99,17 @@ public class PlayerActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
 
-        String url = getIntent().getStringExtra(EXTRA_URL);
-        String name = getIntent().getStringExtra(EXTRA_NAME);
+        urls = getIntent().getStringArrayExtra(EXTRA_URLS);
+        names = getIntent().getStringArrayExtra(EXTRA_NAMES);
+        index = getIntent().getIntExtra(EXTRA_START_INDEX, 0);
+        if (urls == null) {
+            // Совместимость со старым форматом интента (один файл, без списка).
+            String singleUrl = getIntent().getStringExtra(EXTRA_URL);
+            String singleName = getIntent().getStringExtra(EXTRA_NAME);
+            urls = new String[]{singleUrl != null ? singleUrl : ""};
+            names = new String[]{singleName != null ? singleName : ""};
+            index = 0;
+        }
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -95,8 +118,7 @@ public class PlayerActivity extends Activity {
         int pad = dp(12);
         root.setPadding(pad, pad, pad, pad);
 
-        TextView title = new TextView(this);
-        title.setText(name != null ? name : "");
+        title = new TextView(this);
         title.setTextColor(Color.WHITE);
         title.setTextSize(13);
         root.addView(title, new LinearLayout.LayoutParams(
@@ -173,10 +195,21 @@ public class PlayerActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM));
 
-        // Тап по видео — показать/спрятать панель (как в большинстве плееров).
-        video.setOnClickListener(new View.OnClickListener() {
+        // Тап по видео — показать/спрятать панель; свайп влево/вправо — следующий/предыдущий
+        // ролик (см. SwipeNavHelper — один обработчик различает тап и свайп).
+        SwipeNavHelper.attach(video, new SwipeNavHelper.Listener() {
             @Override
-            public void onClick(View v) {
+            public void onSwipeNext() {
+                navigate(1);
+            }
+
+            @Override
+            public void onSwipePrev() {
+                navigate(-1);
+            }
+
+            @Override
+            public void onTap() {
                 if (controlsBar.getVisibility() == View.VISIBLE) {
                     controlsBar.setVisibility(View.GONE);
                     handler.removeCallbacks(hideControlsTask);
@@ -204,18 +237,13 @@ public class PlayerActivity extends Activity {
         setContentView(root);
         TopInset.apply(root);
 
-        if (url == null || url.isEmpty()) {
-            Toast.makeText(this, T.t("Нет ссылки на файл", "Fayl üçün keçid yoxdur", "No link to the file"), Toast.LENGTH_LONG).show();
-            return;
-        }
-
-        video.setVideoURI(Uri.parse(url));
         video.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
             @Override
             public void onPrepared(MediaPlayer mp) {
                 seekBar.setMax(video.getDuration());
                 video.start();
                 playPauseBtn.setText("⏸");
+                handler.removeCallbacks(progressTick);
                 handler.post(progressTick);
                 showControls();
             }
@@ -240,6 +268,40 @@ public class PlayerActivity extends Activity {
                 return true;
             }
         });
+
+        loadAt(index);
+    }
+
+    private void navigate(int delta) {
+        int n = urls.length;
+        if (n <= 1) return;
+        int next = index + delta;
+        if (next < 0 || next >= n) {
+            Toast.makeText(this, delta > 0
+                            ? T.t("Это последний ролик", "Bu son klipdir", "This is the last clip")
+                            : T.t("Это первый ролик", "Bu ilk klipdir", "This is the first clip"),
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        index = next;
+        loadAt(index);
+    }
+
+    private void loadAt(int i) {
+        String url = urls[i];
+        String name = names[i];
+        title.setText(name != null ? name : "");
+
+        if (url == null || url.isEmpty()) {
+            Toast.makeText(this, T.t("Нет ссылки на файл", "Fayl üçün keçid yoxdur",
+                    "No link to the file"), Toast.LENGTH_LONG).show();
+            return;
+        }
+        handler.removeCallbacks(hideControlsTask);
+        controlsBar.setVisibility(View.GONE);
+        seekBar.setProgress(0);
+        timeText.setText("0:00 / 0:00");
+        video.setVideoURI(Uri.parse(url)); // запустит onPrepared заново
     }
 
     private void togglePlayPause() {

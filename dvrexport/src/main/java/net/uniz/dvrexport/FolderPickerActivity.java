@@ -21,10 +21,11 @@ import android.widget.Toast;
 
 import java.io.File;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Свой мини-проводник по папкам — системный SAF-пикер на этой магнитоле бросает на домашний
@@ -121,25 +122,68 @@ public class FolderPickerActivity extends Activity {
         });
     }
 
+    /**
+     * Было (баг, тест в машине 23.12, b103): стартовым "корнем" жёстко задавался
+     * Environment.getExternalStoragePublicDirectory(DIRECTORY_DOWNLOADS) — пользователю сразу
+     * показывали подпапку Download, а не корень накопителя, и флешка не находилась вовсе (поиск
+     * шёл только через StorageManager.getStorageVolumes() + приватный StorageVolume.getPath()
+     * через рефлексию — на этой кастомной прошивке Android 9 это либо тихо падает, либо не видит
+     * смонтированную флешку).
+     *
+     * Требование Ceyhun: максимально широкий доступ ко всей файловой системе устройства, включая
+     * любые подключённые накопители, без искусственных ограничений на стартовую точку. Основной
+     * механизм теперь — getExternalFilesDirs(null): этот системный метод даёт app-specific папку
+     * приложения НА КАЖДОМ смонтированном томе (внутренняя память + любая флешка/SD), не требуя
+     * вообще никаких доп. разрешений, и на Android 9 (в отличие от StorageVolume.getPath())
+     * работает надёжно даже на нестандартных прошивках. Поднимаемся от
+     * ".../<корень_тома>/Android/data/<package>/files" на 4 уровня вверх — получаем настоящий
+     * корень тома. Старый путь через StorageManager/StorageVolume оставлен как дополнительная
+     * попытка (вдруг добавит том, которого нет в getExternalFilesDirs на какой-то прошивке).
+     */
     private void buildRoots() {
         roots.clear();
-        roots.add(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS));
+        Set<String> seen = new HashSet<>();
+
+        File[] filesDirs = getExternalFilesDirs(null);
+        if (filesDirs != null) {
+            for (File fd : filesDirs) {
+                File volumeRoot = volumeRootFromAppFilesDir(fd);
+                if (volumeRoot != null && volumeRoot.exists()
+                        && seen.add(volumeRoot.getAbsolutePath())) {
+                    roots.add(volumeRoot);
+                }
+            }
+        }
+
         if (Build.VERSION.SDK_INT >= 24) {
             try {
                 StorageManager sm = (StorageManager) getSystemService(Context.STORAGE_SERVICE);
                 for (StorageVolume v : sm.getStorageVolumes()) {
-                    if (v.isPrimary()) continue;
                     try {
                         Object o = StorageVolume.class.getMethod("getPath").invoke(v);
                         if (o == null) continue;
                         File f = new File(o.toString());
-                        if (f.exists()) roots.add(f);
+                        if (f.exists() && seen.add(f.getAbsolutePath())) roots.add(f);
                     } catch (Throwable ignore) {
                     }
                 }
             } catch (Throwable ignore) {
             }
         }
+
+        // Совсем крайний случай (ни один из способов выше ничего не нашёл) — хотя бы основная
+        // внутренняя память, чтобы проводник не остался полностью пустым.
+        if (roots.isEmpty()) {
+            File primary = Environment.getExternalStorageDirectory();
+            if (primary != null) roots.add(primary);
+        }
+    }
+
+    /** ".../<корень_тома>/Android/data/<package>/files" -> "<корень_тома>" (4 уровня вверх). */
+    private static File volumeRootFromAppFilesDir(File filesDir) {
+        File f = filesDir;
+        for (int i = 0; i < 4 && f != null; i++) f = f.getParentFile();
+        return f;
     }
 
     private void showRootList() {
@@ -147,13 +191,15 @@ public class FolderPickerActivity extends Activity {
         current = null;
         hereButton.setEnabled(false);
         pathLabel.setText(T.t("Выберите внутреннюю память или флешку", "Daxili yaddaşı və ya fleş kartı seçin", "Choose internal storage or a flash drive"));
+        File primary = Environment.getExternalStorageDirectory();
         List<String> labels = new ArrayList<>();
-        for (int i = 0; i < roots.size(); i++) {
-            labels.add(String.format(i == 0
+        for (File r : roots) {
+            boolean isPrimary = primary != null && r.getAbsolutePath().equals(primary.getAbsolutePath());
+            labels.add(String.format(isPrimary
                     ? T.t("\uD83D\uDCF1 Внутр. память: %1$s", "\uD83D\uDCF1 Daxili yaddaş: %1$s",
                             "\uD83D\uDCF1 Internal storage: %1$s")
                     : T.t("\uD83D\uDD0C Флешка: %1$s", "\uD83D\uDD0C Xarici yaddaş: %1$s",
-                            "\uD83D\uDD0C Flash drive: %1$s"), roots.get(i).getAbsolutePath()));
+                            "\uD83D\uDD0C Flash drive: %1$s"), r.getAbsolutePath()));
         }
         listView.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, labels));
     }

@@ -7,6 +7,8 @@ import android.graphics.Color;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -30,9 +32,17 @@ import java.util.List;
  * в PhoneDrop, только магнитола тут не принимает, а отдаёт файлы.
  */
 public class SendToPhoneActivity extends Activity {
+    private static final String TAG = "SendToPhone";
     static final String EXTRA_NAMES = "names";
     static final String EXTRA_PATHS = "paths";
     static final String EXTRA_SIZES = "sizes";
+
+    // Было 3000мс (задача #25, тест в машине 23.12, b103: QR появлялся с задержкой ~10с). Это
+    // собственный опрос наличия Wi-Fi-адреса поверх реального времени подключения к хотспоту
+    // телефона (которое наш код не контролирует) — опрос сам по себе добавлял до 3с задержки.
+    // Опрос NetUtil.candidates() дешёвый (просто чтение сетевых интерфейсов), поэтому интервал
+    // можно сильно уменьшить, не добавляя заметной нагрузки.
+    private static final long TICK_INTERVAL_MS = 300;
 
     private SendToPhoneServer server;
     private List<DvrClient.FileInfo> files;
@@ -45,12 +55,15 @@ public class SendToPhoneActivity extends Activity {
     private int totalCount;
     private int sentCount;
 
+    private long screenOpenedAtMs;
+    private boolean addressLoggedOnce = false;
+
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
             refreshUi();
-            ui.postDelayed(this, 3000);
+            ui.postDelayed(this, TICK_INTERVAL_MS);
         }
     };
 
@@ -58,6 +71,8 @@ public class SendToPhoneActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         T.init(this);
+        screenOpenedAtMs = SystemClock.elapsedRealtime();
+        Log.i(TAG, "onCreate: экран открыт, замеряем время до появления Wi-Fi-адреса");
         String[] names = getIntent().getStringArrayExtra(EXTRA_NAMES);
         String[] paths = getIntent().getStringArrayExtra(EXTRA_PATHS);
         long[] sizes = getIntent().getLongArrayExtra(EXTRA_SIZES);
@@ -180,7 +195,7 @@ public class SendToPhoneActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refreshUi();
-        ui.postDelayed(tick, 3000);
+        ui.postDelayed(tick, TICK_INTERVAL_MS);
     }
 
     @Override
@@ -203,6 +218,15 @@ public class SendToPhoneActivity extends Activity {
             url = "http://" + addrs.get(0).ip + ":" + server.port() + "/?k=" + token;
         }
         urlView.setText(url);
+        if (!url.isEmpty() && !addressLoggedOnce) {
+            addressLoggedOnce = true;
+            long elapsed = SystemClock.elapsedRealtime() - screenOpenedAtMs;
+            // Задача #25: этот лог отвечает на вопрос, сколько из задержки появления QR —
+            // реальное время подключения к Wi-Fi-хотспоту телефона (нашим кодом не управляется),
+            // а сколько — собственный опрос (TICK_INTERVAL_MS). adb logcat -s SendToPhone.
+            Log.i(TAG, "Wi-Fi-адрес появился через " + elapsed
+                    + "мс после открытия экрана (ip=" + addrs.get(0).ip + ")");
+        }
         if (url.isEmpty()) {
             qrView.setImageBitmap(null);
             statusView.setText(T.t(
