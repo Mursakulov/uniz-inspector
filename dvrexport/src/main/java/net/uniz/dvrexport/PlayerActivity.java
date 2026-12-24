@@ -1,7 +1,13 @@
 package net.uniz.dvrexport;
 
 import android.app.Activity;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.media.MediaPlayer;
 import android.net.Uri;
@@ -328,19 +334,96 @@ public class PlayerActivity extends Activity {
      * бэклога), что на прошивке магнитолы "⏸" рендерится цветным (жёлтым), а "▶" — монохромным
      * чёрным, из-за чего кнопки выглядят несогласованно; попытка форсировать монохромный рендер
      * через Unicode text-presentation selector (U+FE0E) эффекта не дала (прошивка его игнорирует).
-     * Теперь — встроенные системные векторные иконки Android (`ic_media_play`/`ic_media_pause`,
-     * в платформе с API 1, корректной формы без рисования от руки) с явным принудительным чёрным
-     * цветом через `setTint()` — цвет гарантирован кодом, не зависит от шрифта/прошивки устройства.
+     * Системные иконки (`ic_media_play`/`ic_media_pause`) заменены (24.12.2026, по жалобе на
+     * смещённый от центра и нечёткий вид при растягивании растрового системного ресурса до 28dp)
+     * на свою отрисовку треугольника/прямоугольников через Canvas — рисуется заново под каждый
+     * конкретный размер, поэтому не бывает размытости от масштабирования, и центрируется явным
+     * геометрическим расчётом (центроид треугольника и середина между двумя барами паузы
+     * совмещены буквально с центром квадрата). Плюс обнулены padding/minWidth/minHeight/
+     * drawablePadding самой кнопки — иначе родной Android-стиль кнопки резервирует место под
+     * (пустой) текст рядом с иконкой и визуально сдвигает её от центра кнопки влево.
      */
     private void setPlayPauseIcon(boolean playing) {
-        int resId = playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play;
-        Drawable icon = getDrawable(resId).mutate();
-        icon.setTint(Color.BLACK);
         int size = (int) (28 * getResources().getDisplayMetrics().density);
+        Drawable icon = new PlayPauseDrawable(playing, Color.BLACK);
         icon.setBounds(0, 0, size, size);
         playPauseBtn.setText("");
+        playPauseBtn.setPadding(0, 0, 0, 0);
+        playPauseBtn.setMinWidth(0);
+        playPauseBtn.setMinHeight(0);
+        playPauseBtn.setMinimumWidth(0);
+        playPauseBtn.setMinimumHeight(0);
+        playPauseBtn.setCompoundDrawablePadding(0);
         playPauseBtn.setCompoundDrawables(icon, null, null, null);
         playPauseBtn.setGravity(Gravity.CENTER);
+    }
+
+    /** Рисует треугольник (play) или два прямоугольника (pause) напрямую через Canvas — размер
+     *  подгоняется под getBounds() в момент отрисовки, без растяжения готовой картинки, поэтому
+     *  контур всегда чёткий на любом экране/плотности пикселей. Центрирование — геометрическое:
+     *  центроид треугольника и середина просвета между барами паузы совпадают с центром квадрата. */
+    private static final class PlayPauseDrawable extends Drawable {
+        private final boolean playing;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        PlayPauseDrawable(boolean playing, int color) {
+            this.playing = playing;
+            paint.setColor(color);
+            paint.setStyle(Paint.Style.FILL);
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            float w = b.width();
+            float h = b.height();
+            float cx = b.exactCenterX();
+            float cy = b.exactCenterY();
+            if (playing) {
+                float barW = w * 0.22f;
+                float gap = w * 0.16f;
+                float top = cy - h * 0.38f;
+                float bottom = cy + h * 0.38f;
+                float left1 = cx - gap / 2f - barW;
+                float left2 = cx + gap / 2f;
+                canvas.drawRect(left1, top, left1 + barW, bottom, paint);
+                canvas.drawRect(left2, top, left2 + barW, bottom, paint);
+            } else {
+                float margin = w * 0.16f;
+                float top = margin;
+                float bottom = h - margin;
+                float left = margin;
+                float right = w - margin;
+                float mid = (top + bottom) / 2f;
+                // Центроид треугольника (left,top)-(left,bottom)-(right,mid) по оси X — (left+left+right)/3;
+                // по оси Y он и так равен mid из-за симметрии. Сдвигаем фигуру так, чтобы центроид
+                // совпал с центром квадрата (строго геометрический центр, без "оптической" коррекции).
+                float centroidX = (left + left + right) / 3f;
+                float dx = cx - centroidX;
+                float dy = cy - mid;
+                Path path = new Path();
+                path.moveTo(left + dx, top + dy);
+                path.lineTo(left + dx, bottom + dy);
+                path.lineTo(right + dx, mid + dy);
+                path.close();
+                canvas.drawPath(path, paint);
+            }
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            paint.setAlpha(alpha);
+        }
+
+        @Override
+        public void setColorFilter(ColorFilter colorFilter) {
+            paint.setColorFilter(colorFilter);
+        }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
+        }
     }
 
     private void showControls() {

@@ -1,9 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Системное/подписное разрешение (24.12.2026) — пробуем получить прямой File-доступ к точке
+         монтирования съёмной флешки (без SAF), раз приложение подписано тем же сертификатом, что и
+         заводские системные приложения этой магнитолы (см. keystore/README.md). Без этой же подписи
+         у стороннего приложения это разрешение не выдаётся молча. Если не поможет — убрать. -->
+    <uses-permission android:name="android.permission.WRITE_MEDIA_STORAGE"
+        tools:ignore="ProtectedPermissions" />
 
     <!-- DVR module's own HTTP API (192.168.3.101:7788) is plain http:// -->
     <application

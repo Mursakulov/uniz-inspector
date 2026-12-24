@@ -655,6 +655,31 @@ public class FolderPickerActivity extends Activity {
                 debugFile("getStorageVolumes(): съёмный том не найден");
                 return -1;
             }
+
+            // Попытка №1 (24.12.2026, после добавления WRITE_MEDIA_STORAGE) — прямой File-доступ к
+            // точке монтирования через ту же рефлексию getPath(), что уже используется в
+            // buildRoots(); раньше (без этого разрешения) exists() там давал false. Для съёмной
+            // FAT-флешки это надёжнее, чем StorageStatsManager (который рассчитан на тома с
+            // настоящим UUID, а не на FAT-серийник вроде "98F8-D065").
+            try {
+                Object pathObj = StorageVolume.class.getMethod("getPath").invoke(volume);
+                if (pathObj != null) {
+                    File mount = new File(pathObj.toString());
+                    debugFile("прямой File-путь: " + mount + " exists=" + mount.exists());
+                    if (mount.exists()) {
+                        long free = mount.getFreeSpace();
+                        Log.d(TAG_USB_FREE, "File.getFreeSpace() на " + mount + " = " + free);
+                        debugFile("File.getFreeSpace() на " + mount + " = " + free);
+                        if (free > 0) return free;
+                    }
+                }
+            } catch (Throwable t) {
+                debugFile("прямой File-путь не сработал: " + t);
+            }
+
+            // Попытка №2 — как раньше, StorageStatsManager по UUID (сработает только для томов с
+            // настоящим UUID, не для съёмной FAT-флешки — см. комментарий выше; оставлено на случай
+            // другого типа накопителя).
             String uuidStr = volume.getUuid(); // null для основной/эмулированной памяти
             UUID uuid = uuidStr != null ? UUID.fromString(uuidStr) : StorageManager.UUID_DEFAULT;
             StorageStatsManager ssm = (StorageStatsManager) getSystemService(Context.STORAGE_STATS_SERVICE);
