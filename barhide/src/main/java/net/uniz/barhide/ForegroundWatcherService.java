@@ -86,11 +86,21 @@ public class ForegroundWatcherService extends Service {
         }
     };
 
+    private final Runnable overlayRetryRunnable = new Runnable() {
+        @Override
+        public void run() {
+            addOverlayView();
+        }
+    };
+
+    private boolean overlayAdded;
+
     @Override
     public void onCreate() {
         super.onCreate();
         startForegroundSilently();
-        createOverlay();
+        buildOverlayViews();
+        addOverlayView();
 
         String initial = getCurrentForegroundPackage();
         lastForegroundPackage = initial;
@@ -113,7 +123,7 @@ public class ForegroundWatcherService extends Service {
     @Override
     public void onDestroy() {
         handler.removeCallbacksAndMessages(null);
-        if (windowManager != null && overlayRoot != null) {
+        if (windowManager != null && overlayRoot != null && overlayAdded) {
             try {
                 windowManager.removeView(overlayRoot);
             } catch (Exception e) {
@@ -125,7 +135,8 @@ public class ForegroundWatcherService extends Service {
 
     // ---- оверлей (невидимая зона + клон часов) ----
 
-    private void createOverlay() {
+    /** Строит view-иерархию (делается один раз). Само добавление в WindowManager — в addOverlayView(). */
+    private void buildOverlayViews() {
         windowManager = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
 
         overlayRoot = new FrameLayout(this);
@@ -145,6 +156,17 @@ public class ForegroundWatcherService extends Service {
         clockView.setSingleLine(true);
         overlayRoot.addView(clockView);
         updateClockText();
+    }
+
+    /**
+     * Добавляет оверлей в WindowManager. Если SYSTEM_ALERT_WINDOW ещё не выдан (первый запуск
+     * до похода в настройки), addView бросает исключение — раньше это роняло весь сервис
+     * (и только случайно вытягивало START_STICKY-рестартом, если право выдавали позже).
+     * Теперь — ловим, логируем и пробуем снова каждые OVERLAY_RETRY_DELAY_MS, пока не получится
+     * или пока сервис не остановят.
+     */
+    private void addOverlayView() {
+        if (overlayAdded) return;
 
         int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -165,7 +187,14 @@ public class ForegroundWatcherService extends Service {
         params.x = Constants.ZONE_X;
         params.y = Constants.ZONE_Y;
 
-        windowManager.addView(overlayRoot, params);
+        try {
+            windowManager.addView(overlayRoot, params);
+            overlayAdded = true;
+        } catch (Exception e) {
+            Log.w(TAG, "addView failed (SYSTEM_ALERT_WINDOW ещё не выдан?), повтор через "
+                    + Constants.OVERLAY_RETRY_DELAY_MS + "ms", e);
+            handler.postDelayed(overlayRetryRunnable, Constants.OVERLAY_RETRY_DELAY_MS);
+        }
     }
 
     private boolean isNightMode() {

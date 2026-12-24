@@ -1,11 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
-    <!-- sharedUserId="android.uid.system" пробовали 2026-12-25 — отказ при установке на
-         телефоне (Poco F6 Pro): UID android.uid.system там уже занят системным процессом
-         с другой подписью (телефон не эта магнитола, платформенный тестовый ключ с ним не
-         совпадает). Убрано. Подпись платформенным ключом (см. keystore/README.md) остаётся —
-         для сверки с заводскими APK самой магнитолы это может сработать иначе, чем на телефоне. -->
+    xmlns:tools="http://schemas.android.com/tools"
+    android:sharedUserId="android.uid.system">
+    <!-- sharedUserId="android.uid.system" — версия для магнитолы (2026-12-25). На телефоне
+         (Poco F6 Pro) с этим атрибутом установка отказывает: UID android.uid.system там уже
+         занят системным процессом с другой подписью. На магнитоле подпись у системных пакетов —
+         тот же тестовый платформенный ключ (см. keystore/README.md), так что есть шанс, что
+         здесь сработает иначе — цель именно в этом: автовыдача SYSTEM_ALERT_WINDOW и
+         PACKAGE_USAGE_STATS без похода в настройки. Не подтверждено, проверяем в машине.
+         Если откажет при установке на магнитоле так же, как на телефоне — откатываем на вариант
+         без этой строки (он уже проверен рабочим на телефоне). -->
 
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />

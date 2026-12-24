@@ -28,6 +28,9 @@ final class Constants {
     /** Если сервис не отчитывался дольше этого — считаем его мёртвым и перезапускаем. */
     static final long WATCHDOG_STALE_THRESHOLD_MS = 90_000L;
 
+    /** Пауза между повторными попытками добавить оверлей, если SYSTEM_ALERT_WINDOW ещё не выдан. */
+    static final long OVERLAY_RETRY_DELAY_MS = 3000L;
+
     static final String PREFS_NAME = "barhide_state";
     static final String PREF_LAST_HEARTBEAT = "last_heartbeat";
 
