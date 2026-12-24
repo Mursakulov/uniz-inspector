@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -128,6 +130,10 @@ public class SendToPhoneActivity extends Activity {
         Button closeBtn = new Button(this);
         closeBtn.setAllCaps(false);
         closeBtn.setText(T.t("Готово", "Hazır", "Done"));
+        closeBtn.setTextColor(Color.WHITE);
+        closeBtn.setTypeface(closeBtn.getTypeface(), Typeface.BOLD);
+        closeBtn.setBackground(UiStyle.volumetricDrawable(UiStyle.STORAGE_CARD_COLOR, dp(14), dp(1)));
+        if (Build.VERSION.SDK_INT >= 21) closeBtn.setElevation(dp(4));
         LinearLayout.LayoutParams closeLp = matchWrap();
         closeLp.topMargin = dp(16);
         closeBtn.setOnClickListener(new View.OnClickListener() {
