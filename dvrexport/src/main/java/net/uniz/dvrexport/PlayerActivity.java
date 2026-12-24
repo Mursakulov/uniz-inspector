@@ -157,6 +157,15 @@ public class PlayerActivity extends Activity {
         // иконка play/pause упорно рисовалась у левого края, а не по центру кнопки. У ImageView/
         // ImageButton своя картинка центрируется штатно через ScaleType.
         playPauseBtn = new ImageButton(this);
+        // Убраны фон и padding (24.12.2026) — у стандартного фона ImageButton/Button свой
+        // встроенный padding, который на разных прошивках/темах бывает НЕ симметричным
+        // слева/справа (из-за тени и т.п.), из-за чего ScaleType.CENTER центрирует картинку не
+        // по видимому центру кнопки, а по центру "окна" за вычетом этого padding — отсюда и
+        // сдвиг треугольника/полосок паузы вправо/влево, который заметил Ceyhun. Без фона и с
+        // явным нулевым padding у кнопки остаётся только сама иконка, и центр гарантированно
+        // совпадает с геометрическим центром 56dp-квадрата.
+        playPauseBtn.setBackground(null);
+        playPauseBtn.setPadding(0, 0, 0, 0);
         playPauseBtn.setScaleType(android.widget.ImageView.ScaleType.CENTER);
         setPlayPauseIcon(true);
         playPauseBtn.setOnClickListener(new View.OnClickListener() {
@@ -391,22 +400,23 @@ public class PlayerActivity extends Activity {
                 canvas.drawRect(left1, top, left1 + barW, bottom, paint);
                 canvas.drawRect(left2, top, left2 + barW, bottom, paint);
             } else {
-                float margin = w * 0.16f;
-                float top = margin;
-                float bottom = h - margin;
-                float left = margin;
-                float right = w - margin;
-                float mid = (top + bottom) / 2f;
-                // Центроид треугольника (left,top)-(left,bottom)-(right,mid) по оси X — (left+left+right)/3;
-                // по оси Y он и так равен mid из-за симметрии. Сдвигаем фигуру так, чтобы центроид
-                // совпал с центром квадрата (строго геометрический центр, без "оптической" коррекции).
-                float centroidX = (left + left + right) / 3f;
-                float dx = cx - centroidX;
-                float dy = cy - mid;
+                // Было: центрирование по центроиду треугольника — но центроид правостороннего
+                // треугольника всегда ближе к плоской (левой) стороне, чем к острию, поэтому
+                // подгонка центроида к центру квадрата каждый раз перебрасывала саму фигуру
+                // (и особенно остриё) заметно правее видимого центра — это и заметил Ceyhun
+                // (24.12.2026, "треугольник смещён правее чем нужно"). Заменено на простое
+                // центрирование по ограничивающему прямоугольнику (симметричные отступы слева и
+                // справа) — так фигура выглядит центрированной визуально, как и ожидается.
+                float half = w * 0.32f;
+                float top = cy - h * 0.34f;
+                float bottom = cy + h * 0.34f;
+                float left = cx - half;
+                float right = cx + half;
+                float mid = cy;
                 Path path = new Path();
-                path.moveTo(left + dx, top + dy);
-                path.lineTo(left + dx, bottom + dy);
-                path.lineTo(right + dx, mid + dy);
+                path.moveTo(left, top);
+                path.lineTo(left, bottom);
+                path.lineTo(right, mid);
                 path.close();
                 canvas.drawPath(path, paint);
             }
