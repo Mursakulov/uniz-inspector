@@ -142,7 +142,38 @@ public class MainActivity extends Activity {
             DvrClient.loadServerFromPrefs(this);
         }
         askStorage();
+        buildUi();
 
+        Object retained = getLastNonConfigurationInstance();
+        if (retained instanceof RetainedState) {
+            // Поворот экрана: Activity пересоздаётся (нужно для пересчёта columnCount под новую
+            // ширину), но содержимое открытой папки раньше терялось — восстанавливаем его здесь,
+            // а не заново показываем заглушку "выберите категорию слева".
+            RetainedState rs = (RetainedState) retained;
+            currentDirTypes = rs.dirTypes;
+            selectionMode = rs.selectionMode;
+            selected.clear();
+            if (rs.selected != null) selected.addAll(rs.selected);
+            if (rs.files != null) {
+                showFiles(rs.files, rs.errors, rs.totalReported);
+                updateSelectionUi();
+            }
+        } else {
+            // Автооткрытие: по умолчанию сразу показываем "Обычная запись" (основные ролики),
+            // остальные категории — по желанию пользователя, кнопками слева.
+            load(new int[]{DvrClient.DIR_CYCLE});
+        }
+    }
+
+    /**
+     * Строит весь экран (leftCol/rightCol и всё внутри) и вызывает setContentView. Вынесено из
+     * onCreate отдельным методом, чтобы при смене языка можно было перестроить UI на месте
+     * (см. rebuildUiKeepingState()) БЕЗ recreate() — полное пересоздание Activity на магнитоле
+     * (Android 9, слабый CPU) давало заметное чёрное мигание ~1с между уничтожением и новой
+     * прорисовкой (обнаружено в реальном тесте в машине, 24.12.2026). Здесь же Activity не
+     * уничтожается вообще, экран просто перестраивается с уже актуальными T.t()/T.code().
+     */
+    private void buildUi() {
         int screenWidthDp = (int) (getResources().getDisplayMetrics().widthPixels
                 / getResources().getDisplayMetrics().density);
         int contentWidthDp = (int) (screenWidthDp * 0.73f);
@@ -185,7 +216,11 @@ public class MainActivity extends Activity {
             @Override
             public void onClick(View v) {
                 T.next(MainActivity.this);
-                recreate();
+                // Было recreate() — полное пересоздание Activity на магнитоле (Android 9,
+                // слабый CPU) давало заметное чёрное мигание ~1с (обнаружено в реальном тесте
+                // в машине, 24.12.2026). rebuildUiKeepingState() перестраивает экран на месте,
+                // без уничтожения Activity, поэтому мигания нет.
+                rebuildUiKeepingState();
             }
         });
 
@@ -388,24 +423,18 @@ public class MainActivity extends Activity {
                 }
             });
         }
+    }
 
-        Object retained = getLastNonConfigurationInstance();
-        if (retained instanceof RetainedState) {
-            // Поворот экрана: Activity пересоздаётся (нужно для пересчёта columnCount под новую
-            // ширину), но содержимое открытой папки раньше терялось — восстанавливаем его здесь,
-            // а не заново показываем заглушку "выберите категорию слева".
-            RetainedState rs = (RetainedState) retained;
-            currentDirTypes = rs.dirTypes;
-            selectionMode = rs.selectionMode;
-            selected.clear();
-            if (rs.selected != null) selected.addAll(rs.selected);
-            if (rs.files != null) {
-                showFiles(rs.files, rs.errors, rs.totalReported);
-                updateSelectionUi();
-            }
+    /** Перестроить UI на месте (см. buildUi()) и показать то, что было открыто до перестройки —
+     *  используется сменой языка вместо recreate(). */
+    private void rebuildUiKeepingState() {
+        buildUi();
+        if (currentDirTypes != null && lastFiles != null) {
+            showFiles(lastFiles, lastErrors, lastTotalReported);
+            updateSelectionUi();
+        } else if (currentDirTypes != null) {
+            load(currentDirTypes);
         } else {
-            // Автооткрытие: по умолчанию сразу показываем "Обычная запись" (основные ролики),
-            // остальные категории — по желанию пользователя, кнопками слева.
             load(new int[]{DvrClient.DIR_CYCLE});
         }
     }
