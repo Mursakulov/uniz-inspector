@@ -168,6 +168,9 @@ public class MainActivity extends Activity {
         langBtn.setAllCaps(false);
         langBtn.setText(T.code());
         langBtn.setTextSize(12);
+        langBtn.setTextColor(Color.WHITE);
+        langBtn.setBackground(volumetricButtonDrawable(UiStyle.STORAGE_CARD_COLOR));
+        if (Build.VERSION.SDK_INT >= 21) langBtn.setElevation(dp(4));
         langBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -308,7 +311,10 @@ public class MainActivity extends Activity {
         saveSelectedBtn.setAllCaps(false);
         saveSelectedBtn.setText(T.t("Сохранить/отправить", "Yadda saxla/göndər", "Save/Send"));
         saveSelectedBtn.setTextSize(12);
+        saveSelectedBtn.setTextColor(Color.WHITE);
         saveSelectedBtn.setPadding(dp(10), 0, dp(10), 0);
+        saveSelectedBtn.setBackground(volumetricButtonDrawable(UiStyle.STORAGE_CARD_COLOR));
+        if (Build.VERSION.SDK_INT >= 21) saveSelectedBtn.setElevation(dp(4));
         saveSelectedBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
