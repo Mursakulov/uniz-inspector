@@ -134,7 +134,10 @@ public class SendToPhoneActivity extends Activity {
         closeBtn.setTypeface(closeBtn.getTypeface(), Typeface.BOLD);
         closeBtn.setBackground(UiStyle.volumetricDrawable(UiStyle.STORAGE_CARD_COLOR, dp(14), dp(1)));
         if (Build.VERSION.SDK_INT >= 21) closeBtn.setElevation(dp(4));
-        LinearLayout.LayoutParams closeLp = matchWrap();
+        // Ширина кнопки = ширине QR-кода (dp(220) ниже), а не во весь экран: на широком
+        // landscape-экране магнитолы MATCH_PARENT растягивал кнопку во весь край, что смотрелось
+        // несоразмерно компактному QR-блоку сверху (обсуждение 24.12.2026).
+        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(dp(220), ViewGroup.LayoutParams.WRAP_CONTENT);
         closeLp.topMargin = dp(16);
         closeBtn.setOnClickListener(new View.OnClickListener() {
             @Override
