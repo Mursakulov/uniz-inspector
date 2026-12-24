@@ -4,8 +4,8 @@
      (viewBox 128x88) в path-данные VectorDrawable; геометрия 1:1, только rect/circle
      заменены на эквивалентные path (VectorDrawable не поддерживает теги rect/circle). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp"
-    android:height="24dp"
+    android:width="28dp"
+    android:height="19.25dp"
     android:viewportWidth="128"
     android:viewportHeight="88">
     <path

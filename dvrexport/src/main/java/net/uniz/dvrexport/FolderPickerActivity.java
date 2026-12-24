@@ -323,8 +323,9 @@ public class FolderPickerActivity extends Activity {
 
         ImageView icon = new ImageView(this);
         icon.setImageResource(isPrimaryRoot(r) ? R.drawable.ic_storage_internal : R.drawable.ic_storage_usb);
-        int iconSize = dp(28);
-        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(iconSize, iconSize);
+        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(28));
         iconLp.gravity = Gravity.CENTER_HORIZONTAL;
         card.addView(icon, iconLp);
 
