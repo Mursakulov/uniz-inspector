@@ -398,11 +398,15 @@ public class MainActivity extends Activity {
         selectionBar.setGravity(Gravity.CENTER_VERTICAL);
         selectionBar.setVisibility(View.GONE);
 
+        // Увеличен (24.12.2026, жалоба "не с первого раза попадаешь") — textSize 20->30, шире
+        // отступы для тап-зоны. Высота самой полосы selectionBar при этом не растёт: её задаёт
+        // более высокая saveSelectedBtn (обычная Button со своим чипом), крестик с запасом
+        // укладывается внутрь неё, поэтому сетка превью снизу не сдвигается.
         TextView cancelX = new TextView(this);
         cancelX.setText("\u2715");
-        cancelX.setTextSize(20);
+        cancelX.setTextSize(30);
         cancelX.setTextColor(Color.DKGRAY);
-        cancelX.setPadding(dp(8), dp(4), dp(16), dp(4));
+        cancelX.setPadding(dp(14), dp(4), dp(22), dp(4));
         cancelX.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {

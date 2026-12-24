@@ -550,6 +550,7 @@ public class FolderPickerActivity extends Activity {
     private View buildUsbSafCard() {
         final boolean granted = usbTreeUri != null;
         debugFile("buildUsbSafCard() вызван, granted=" + granted + " usbTreeUri=" + usbTreeUri);
+        if (granted) dumpUsbRootListing();
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -612,6 +613,27 @@ public class FolderPickerActivity extends Activity {
             w.write(new java.util.Date() + " " + line + "\n");
             w.close();
         } catch (IOException ignore) {
+        }
+    }
+
+    /** По просьбе Ceyhun (24.12.2026) — реальный список папок/файлов в корне флешки, записанный в
+     *  тот же debug-файл. Обычный java.io.File/ls это получить не может (Permission denied даже
+     *  от имени самого приложения через run-as — видимо, getFreeSpace()/statvfs не требует права
+     *  на листинг каталога, а это отдельное, более строгое право), поэтому единственный путь —
+     *  тот же DocumentsContract/SAF, которым уже пользуется сам проводник приложения. */
+    private void dumpUsbRootListing() {
+        try {
+            Uri rootDoc = DocumentsContract.buildDocumentUriUsingTree(
+                    usbTreeUri, DocumentsContract.getTreeDocumentId(usbTreeUri));
+            List<DocEntry> children = listDocChildren(rootDoc);
+            StringBuilder sb = new StringBuilder();
+            sb.append("Корень флешки, всего элементов: ").append(children.size()).append("\n");
+            for (DocEntry e : children) {
+                sb.append("  - ").append(e.name).append("\n");
+            }
+            debugFile(sb.toString());
+        } catch (Throwable t) {
+            debugFile("dumpUsbRootListing() исключение: " + t);
         }
     }
 

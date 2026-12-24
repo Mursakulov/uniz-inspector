@@ -20,6 +20,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
@@ -68,7 +69,7 @@ public class PlayerActivity extends Activity {
     private TextView title;
     private VideoView video;
     private LinearLayout controlsBar;
-    private Button playPauseBtn;
+    private ImageButton playPauseBtn;
     private SeekBar seekBar;
     private TextView timeText;
     private boolean userIsSeeking = false;
@@ -151,8 +152,12 @@ public class PlayerActivity extends Activity {
         controlsBar.setPadding(cbPad, cbPad, cbPad, cbPad);
         controlsBar.setVisibility(View.GONE); // появится после onPrepared()
 
-        playPauseBtn = new Button(this);
-        playPauseBtn.setAllCaps(false);
+        // ImageButton вместо Button (24.12.2026) — у TextView/Button компаунд-драйвабл всегда
+        // прижимается к краю отступа независимо от gravity (центрируется только текст), поэтому
+        // иконка play/pause упорно рисовалась у левого края, а не по центру кнопки. У ImageView/
+        // ImageButton своя картинка центрируется штатно через ScaleType.
+        playPauseBtn = new ImageButton(this);
+        playPauseBtn.setScaleType(android.widget.ImageView.ScaleType.CENTER);
         setPlayPauseIcon(true);
         playPauseBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -161,10 +166,9 @@ public class PlayerActivity extends Activity {
                 showControls();
             }
         });
-        // Фиксированный размер кнопки (а не WRAP_CONTENT) — без него после обнуления
-        // padding/minWidth/minHeight в setPlayPauseIcon() кнопка схлопывалась почти до размера
-        // одной иконки и выглядела "микроскопической" (жалоба 24.12.2026).
-        int playBtnSize = dp(48);
+        // Фиксированный размер кнопки (а не WRAP_CONTENT) — без него кнопка схлопывалась почти до
+        // размера одной иконки и выглядела "микроскопической" (жалоба 24.12.2026).
+        int playBtnSize = dp(56);
         controlsBar.addView(playPauseBtn, new LinearLayout.LayoutParams(playBtnSize, playBtnSize));
 
         seekBar = new SeekBar(this);
@@ -342,21 +346,18 @@ public class PlayerActivity extends Activity {
      * на свою отрисовку треугольника/прямоугольников через Canvas — рисуется заново под каждый
      * конкретный размер, поэтому не бывает размытости от масштабирования, и центрируется явным
      * геометрическим расчётом (центроид треугольника и середина между двумя барами паузы
-     * совмещены буквально с центром квадрата). Плюс обнулены padding/drawablePadding самой
-     * кнопки — иначе родной Android-стиль кнопки резервирует место под (пустой) текст рядом с
-     * иконкой и визуально сдвигает её от центра кнопки влево. Сама кнопка теперь фиксированного
-     * размера 48dp (см. addView выше) — раньше была WRAP_CONTENT и после обнуления padding/min*
-     * схлопывалась почти до размера одной иконки ("микроскопическая" кнопка, жалоба 24.12.2026).
+     * совмещены буквально с центром квадрата). Первая попытка (компаунд-драйвабл на обычной
+     * `Button`) всё равно оставалась прижатой влево и "микроскопической" — оказалось, что у
+     * TextView/Button компаунд-драйвабл ВСЕГДА рисуется у края отступа независимо от gravity
+     * (gravity центрирует только текст), это особенность Android, а не промах в размерах. Поэтому
+     * кнопка переведена на `ImageButton` (см. создание выше) — там картинка центрируется штатно
+     * через ScaleType.CENTER, без этих костылей.
      */
     private void setPlayPauseIcon(boolean playing) {
-        int size = (int) (30 * getResources().getDisplayMetrics().density);
+        int size = (int) (34 * getResources().getDisplayMetrics().density);
         Drawable icon = new PlayPauseDrawable(playing, Color.BLACK);
         icon.setBounds(0, 0, size, size);
-        playPauseBtn.setText("");
-        playPauseBtn.setPadding(0, 0, 0, 0);
-        playPauseBtn.setCompoundDrawablePadding(0);
-        playPauseBtn.setCompoundDrawables(icon, null, null, null);
-        playPauseBtn.setGravity(Gravity.CENTER);
+        playPauseBtn.setImageDrawable(icon);
     }
 
     /** Рисует треугольник (play) или два прямоугольника (pause) напрямую через Canvas — размер
