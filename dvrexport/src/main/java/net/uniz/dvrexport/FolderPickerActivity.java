@@ -241,7 +241,7 @@ public class FolderPickerActivity extends Activity {
         }
     }
 
-    private static final boolean DEBUG_EMULATE_SECOND_ROOT = true;
+    private static final boolean DEBUG_EMULATE_SECOND_ROOT = false;
 
     /** ".../<корень_тома>/Android/data/<package>/files" -> "<корень_тома>" (4 уровня вверх). */
     private static File volumeRootFromAppFilesDir(File filesDir) {
