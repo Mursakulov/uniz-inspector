@@ -1,6 +1,7 @@
 package net.uniz.dvrexport;
 
 import android.app.Activity;
+import android.app.usage.StorageStatsManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -37,6 +38,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * Свой мини-проводник по папкам — для внутренней памяти и обычных (раскрытых файловой системе)
@@ -588,63 +590,47 @@ public class FolderPickerActivity extends Activity {
         return card;
     }
 
-    /**
-     * Реальное свободное место на SAF-дереве флешки (п.2 бэклога, 24.12.2026) — раньше была
-     * заглушка "USB". DocumentsContract не даёт свободное место через document-URI напрямую,
-     * только через отдельный roots-запрос (`buildRootsUri`) по тому же authority; сопоставляем
-     * строку root-а с деревом по id — root id всегда является префиксом tree document id
-     * (например root "98F8-D065" и tree document id "98F8-D065:" — так возвращает
-     * ExternalStorageProvider). Если что-то пошло не так (другой провайдер, нет колонки и т.п.) —
-     * возвращаем -1, и карточка просто покажет заглушку "USB", как и раньше.
-     */
     private static final String TAG_USB_FREE = "UniZ.UsbFree";
 
     /**
-     * Временная диагностика (п.2 бэклога, 24.12.2026): на флешке Ceyhun карточка так и не
-     * показывает реальный объём — код либо не находит подходящий root_id (предположение о том, что
-     * root id всегда префикс tree document id, не подтверждено на его конкретном накопителе), либо
-     * сам провайдер не отдаёт available_bytes для этой флешки, либо что-то падает раньше. Логи
-     * покажут, какой из трёх случаев это на самом деле, вместо дальнейших гипотез вслепую.
-     * Смотреть через `adb logcat -s UniZ.UsbFree` при открытой флешке.
+     * Реальное свободное место на SAF-дереве флешки (п.2 бэклога, 24.12.2026).
+     *
+     * Было: попытка прочитать общую таблицу "root" провайдера (`DocumentsContract.buildRootsUri`)
+     * — диагностика в предыдущей сборке (b144) по логам (24.12.2026) показала, что это в принципе
+     * тупиковый путь: даже имея выданный доступ к КОНКРЕТНОМУ дереву (`usbTreeUri`), приложение не
+     * может прочитать общий список всех root'ов провайдера целиком — `SecurityException:
+     * Permission Denial... requires ACTION_OPEN_DOCUMENT or related APIs`. Это ограничение модели
+     * прав Android (нужны системные права/MANAGE_EXTERNAL_STORAGE), а не баг сопоставления id —
+     * само сопоставление (root id как префикс tree document id) подтвердилось логом верным.
+     *
+     * Теперь — штатный API именно для этого случая: `StorageManager.getStorageVolume(Uri)`
+     * находит том по SAF-дереву БЕЗ обращения к общему списку root'ов, а
+     * `StorageStatsManager.getFreeBytes(UUID)` для тома, на который у приложения уже есть
+     * SAF-доступ, не требует дополнительных прав (в отличие от произвольного тома). Доступно с
+     * Android 8.0 (API 26) — на магнитоле Android 9, подходит.
      */
     private long usbFreeBytes() {
         if (usbTreeUri == null) {
             Log.d(TAG_USB_FREE, "usbTreeUri == null");
             return -1;
         }
+        if (Build.VERSION.SDK_INT < 26) {
+            Log.d(TAG_USB_FREE, "SDK " + Build.VERSION.SDK_INT + " < 26, StorageStatsManager недоступен");
+            return -1;
+        }
         try {
-            String authority = usbTreeUri.getAuthority();
-            String treeId = DocumentsContract.getTreeDocumentId(usbTreeUri);
-            Log.d(TAG_USB_FREE, "usbTreeUri=" + usbTreeUri + " authority=" + authority
-                    + " treeId=" + treeId);
-            Uri rootsUri = DocumentsContract.buildRootsUri(authority);
-            Cursor c = getContentResolver().query(rootsUri, new String[]{
-                    DocumentsContract.Root.COLUMN_ROOT_ID,
-                    DocumentsContract.Root.COLUMN_AVAILABLE_BYTES,
-            }, null, null, null);
-            if (c == null) {
-                Log.d(TAG_USB_FREE, "query вернул null Cursor для " + rootsUri);
+            StorageManager sm = (StorageManager) getSystemService(Context.STORAGE_SERVICE);
+            StorageVolume volume = sm.getStorageVolume(usbTreeUri);
+            if (volume == null) {
+                Log.d(TAG_USB_FREE, "getStorageVolume(" + usbTreeUri + ") вернул null");
                 return -1;
             }
-            try {
-                boolean any = false;
-                while (c.moveToNext()) {
-                    any = true;
-                    String rootId = c.getString(0);
-                    long available = c.getLong(1);
-                    boolean match = rootId != null && treeId.startsWith(rootId);
-                    Log.d(TAG_USB_FREE, "root_id=" + rootId + " available_bytes=" + available
-                            + " match=" + match);
-                    if (match) {
-                        return available;
-                    }
-                }
-                if (!any) {
-                    Log.d(TAG_USB_FREE, "roots-таблица пуста для authority=" + authority);
-                }
-            } finally {
-                c.close();
-            }
+            String uuidStr = volume.getUuid(); // null для основной/эмулированной памяти
+            UUID uuid = uuidStr != null ? UUID.fromString(uuidStr) : StorageManager.UUID_DEFAULT;
+            StorageStatsManager ssm = (StorageStatsManager) getSystemService(Context.STORAGE_STATS_SERVICE);
+            long free = ssm.getFreeBytes(uuid);
+            Log.d(TAG_USB_FREE, "volume=" + volume + " uuid=" + uuid + " free=" + free);
+            return free;
         } catch (Throwable t) {
             Log.d(TAG_USB_FREE, "исключение: " + t, t);
         }

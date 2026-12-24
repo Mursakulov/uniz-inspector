@@ -138,6 +138,15 @@ public class MainActivity extends Activity {
     /** Единый размер шрифта кнопок категорий — подобран в buildUi() под самую длинную строку. */
     private int categoryFontSp = 14;
 
+    /**
+     * Единая высота ВСЕХ кнопок категорий (в px), подобранная в buildUi() под самую высокую из
+     * них — двухстрочную "Защищённые видео"/"(удар/SOS)". По просьбе Ceyhun (24.12.2026): раньше
+     * высота у каждой кнопки была по контенту (WRAP_CONTENT), поэтому двухстрочная кнопка
+     * оказалась выше однострочных — хочет, чтобы ВСЕ кнопки были одной высоты (под самую высокую),
+     * а у коротких названий просто больше "воздуха" сверху/снизу, шрифт при этом не увеличивать.
+     */
+    private int categoryButtonHeightPx = 0;
+
     /** Переживает пересоздание Activity при повороте экрана (см. onRetainNonConfigurationInstance). */
     private static final class RetainedState {
         int[] dirTypes;
@@ -215,6 +224,7 @@ public class MainActivity extends Activity {
 
         int leftColWidthDp = (int) (screenWidthDp * LEFT_COL_WEIGHT);
         categoryFontSp = fitCategoryFontSp(leftColWidthDp);
+        categoryButtonHeightPx = categoryButtonHeightPx(categoryFontSp);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.HORIZONTAL);
@@ -529,20 +539,25 @@ public class MainActivity extends Activity {
         // длинную категорию ("Защищённые видео (удар/SOS)" на русском, перенесённую в две строки
         // через twoLineIfNeeded()) так, чтобы каждая из двух строк умещалась по ширине кнопки с
         // запасом — сюда просто подставляется готовое значение.
-        // Высота кнопки (через вертикальный padding) подстроена под этот же, уже увеличенный,
-        // шрифт — просторнее, чем было при 14sp/dp(10).
+        // Было WRAP_CONTENT — у каждой кнопки высота была по своему контенту, поэтому двухстрочная
+        // ("Защищённые видео"/"(удар/SOS)") получалась выше однострочных. По просьбе Ceyhun
+        // (24.12.2026): ВСЕ кнопки категорий должны быть одной высоты — под самую высокую
+        // (categoryButtonHeightPx, посчитана в buildUi()); у коротких названий просто больше
+        // "воздуха" сверху/снизу за счёт центрирования текста, шрифт не меняется.
         b.setTextSize(categoryFontSp);
         b.setPadding(dp(14), dp(20), dp(14), dp(20));
         b.setTextColor(Color.WHITE);
         b.setTypeface(b.getTypeface(), android.graphics.Typeface.BOLD);
+        b.setGravity(Gravity.CENTER);
         b.setBackground(volumetricButtonDrawable(color));
         // Было dp(5) — с плоской заливкой тень была единственным намёком на объём. Теперь заливка
         // сама объёмная (см. ниже), но тень тоже усилена — по фото-мокапам Ceyhun выбрал вариант
         // "B" (глянцевый), который был самым выпуклым на вид из трёх (24.12.2026).
         if (Build.VERSION.SDK_INT >= 21) b.setElevation(dp(8));
         b.setOnClickListener(l);
+        int height = categoryButtonHeightPx > 0 ? categoryButtonHeightPx : LinearLayout.LayoutParams.WRAP_CONTENT;
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                LinearLayout.LayoutParams.MATCH_PARENT, height);
         lp.topMargin = dp(12);
         b.setLayoutParams(lp);
         return b;
@@ -596,6 +611,24 @@ public class MainActivity extends Activity {
         int idx = text.indexOf(" (");
         if (idx < 0) return text;
         return text.substring(0, idx) + "\n" + text.substring(idx + 1);
+    }
+
+    /**
+     * Высота кнопки категории (px) под ДВЕ строки текста при данном шрифте — именно столько
+     * занимает самая высокая кнопка ("Защищённые видео"/"(удар/SOS)"). По просьбе Ceyhun
+     * (24.12.2026): все кнопки категорий должны быть ОДНОЙ высоты (под эту, самую высокую), а не
+     * каждая по своему контенту — у однострочных названий просто появится больше "воздуха"
+     * сверху/снизу, шрифт при этом не меняется.
+     */
+    private int categoryButtonHeightPx(int sp) {
+        Paint measure = new Paint(Paint.ANTI_ALIAS_FLAG);
+        measure.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        float density = getResources().getDisplayMetrics().scaledDensity;
+        measure.setTextSize(sp * density);
+        Paint.FontMetrics fm = measure.getFontMetrics();
+        int lineHeight = Math.round(fm.bottom - fm.top);
+        int twoLinesHeight = lineHeight * 2;
+        return twoLinesHeight + dp(20) * 2; // + вертикальный padding кнопки (dp(20) сверху/снизу)
     }
 
     /**
