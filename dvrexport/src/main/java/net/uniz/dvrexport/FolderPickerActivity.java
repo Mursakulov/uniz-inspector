@@ -221,6 +221,30 @@ public class FolderPickerActivity extends Activity {
             }
         }
 
+        // Флешка в пользовательский USB-порт: подтверждено в реальном тесте в машине
+        // (24.12.2026, adb exec-out cat /proc/mounts) — эта прошивка монтирует её как
+        // /mnt/media_rw/udisk (vfat), с публичным симлинком /storage/udisk -> .../udisk.
+        // getExternalFilesDirs()/StorageManager её не находят вообще (подтверждено —
+        // StorageManager.getStorageVolumes() видит только /storage/emulated/0, см.
+        // docs/CAR-FINDINGS.md, раздел L), хотя сторонние файловые менеджеры (CX Explorer,
+        // Google Files) её видят — значит доступ на уровне ФС для обычных приложений открыт
+        // (WRITE/READ_EXTERNAL_STORAGE + requestLegacyExternalStorage у нас уже есть), просто
+        // нужно знать конкретный путь и проверять его вручную, как делают эти менеджеры.
+        // "udisk"/"udisk1"/"udisk2" — то же шаблонное имя, что и в декомпилированном заводском
+        // FileScanner.java (для нескольких накопителей, если их когда-то подключат больше
+        // одного). canRead(), а не только exists() — на этой прошивке есть пути, которые
+        // exists()==true, но реально нечитаемы без root (см. /mnt/media_rw/udisk_dvr).
+        String[] knownUsbMounts = {
+                "/storage/udisk", "/storage/udisk1", "/storage/udisk2",
+                "/mnt/media_rw/udisk", "/mnt/media_rw/udisk1", "/mnt/media_rw/udisk2",
+        };
+        for (String path : knownUsbMounts) {
+            File f = new File(path);
+            if (f.exists() && f.isDirectory() && f.canRead() && seen.add(f.getAbsolutePath())) {
+                roots.add(f);
+            }
+        }
+
         // Совсем крайний случай (ни один из способов выше ничего не нашёл) — хотя бы основная
         // внутренняя память, чтобы проводник не остался полностью пустым.
         if (roots.isEmpty()) {
