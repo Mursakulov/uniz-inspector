@@ -30,6 +30,13 @@ android {
 
         buildConfigField "String", "PASXALKA_EN",
                 "\"You found the easter egg. Now find your conscience and stop selling free stuff via DM.\""
+
+        // Номер сборки CI (GitHub Actions run_number), чтобы в самом приложении было видно, какую
+        // именно сборку поставили — иначе versionName у всех b150..b154 одинаковый "0.2-dev", и
+        // не отличить на глаз, обновилось приложение или нет (24.12.2026, после путаницы с b154).
+        // Локальная сборка (вне CI) покажет "local".
+        buildConfigField "String", "BUILD_NUMBER",
+                "\"" + (System.getenv("GITHUB_RUN_NUMBER") ?: "local") + "\""
     }
 
     buildFeatures {

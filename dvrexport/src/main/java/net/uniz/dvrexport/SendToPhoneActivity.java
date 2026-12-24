@@ -122,7 +122,7 @@ public class SendToPhoneActivity extends Activity {
         page.addView(urlView, matchWrap());
 
         filesView = new TextView(this);
-        filesView.setTextSize(17); // крупнее (24.12.2026, по просьбе Ceyhun)
+        filesView.setTextSize(21); // крупнее, второй заход (24.12.2026, по просьбе Ceyhun — 17 оказалось мало заметно)
         filesView.setTextColor(Color.DKGRAY);
         filesView.setPadding(0, dp(12), 0, 0);
         page.addView(filesView, matchWrap());

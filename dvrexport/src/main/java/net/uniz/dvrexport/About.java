@@ -23,8 +23,10 @@ final class About {
         }
     }
 
-    /** "UNI-Z DVR Export v0.1 | Ceyhun Mursakulov" */
+    /** "UNI-Z DVR Export v0.2-dev (b154) | Ceyhun Mursakulov" — номер сборки добавлен 24.12.2026,
+     *  чтобы на глаз отличать, какая именно сборка CI установлена (versionName один и тот же у
+     *  всех сборок внутри версии 0.2). */
     static String line(Context c) {
-        return "UNI-Z DVR Export v" + version(c) + " | " + AUTHOR;
+        return "UNI-Z DVR Export v" + version(c) + " (b" + BuildConfig.BUILD_NUMBER + ") | " + AUTHOR;
     }
 }
