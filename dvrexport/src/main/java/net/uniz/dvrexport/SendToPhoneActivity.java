@@ -130,6 +130,10 @@ public class SendToPhoneActivity extends Activity {
         Button closeBtn = new Button(this);
         closeBtn.setAllCaps(false);
         closeBtn.setText(T.t("Готово", "Hazır", "Done"));
+        // Значительно крупнее (24.12.2026, по просьбе Ceyhun) — раньше размер вообще не задавался,
+        // кнопка была на системном размере по умолчанию (мелкая).
+        closeBtn.setTextSize(22);
+        closeBtn.setPadding(dp(16), dp(16), dp(16), dp(16));
         closeBtn.setTextColor(Color.WHITE);
         closeBtn.setTypeface(closeBtn.getTypeface(), Typeface.BOLD);
         closeBtn.setBackground(UiStyle.volumetricDrawable(UiStyle.STORAGE_CARD_COLOR, dp(14), dp(1)));

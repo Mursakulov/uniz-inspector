@@ -1309,8 +1309,12 @@ public class MainActivity extends Activity {
         Button b = new Button(this);
         b.setText(text);
         b.setAllCaps(false);
-        b.setTextSize(16);
-        b.setPadding(dp(14), dp(16), dp(14), dp(16));
+        // Значительно крупнее, второй заход (24.12.2026, по просьбе Ceyhun — прошлый раз было
+        // мало заметно). Эмодзи-иконка (📁/📱) идёт прямо в тексте строки, поэтому вместе с
+        // текстом вырастает и она — отдельного ImageView тут нет. Воздух (падding) чуть увеличен
+        // вместе с текстом, чтобы плашка не казалась тесной.
+        b.setTextSize(26);
+        b.setPadding(dp(16), dp(20), dp(16), dp(20));
         b.setTextColor(Color.WHITE);
         b.setTypeface(b.getTypeface(), android.graphics.Typeface.BOLD);
         b.setBackground(volumetricButtonDrawable(color));
