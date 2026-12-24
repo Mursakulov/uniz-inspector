@@ -136,6 +136,9 @@ public class FolderPickerActivity extends Activity {
         Button cancel = new Button(this);
         cancel.setText(T.t("Отмена", "Ləğv et", "Cancel"));
         cancel.setAllCaps(false);
+        cancel.setTextColor(Color.WHITE);
+        cancel.setBackground(UiStyle.volumetricDrawable(UiStyle.SECONDARY_BUTTON_COLOR, dp(14), dp(1)));
+        if (Build.VERSION.SDK_INT >= 21) cancel.setElevation(dp(4));
         cancel.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -143,7 +146,10 @@ public class FolderPickerActivity extends Activity {
                 finish();
             }
         });
-        buttons.addView(cancel);
+        LinearLayout.LayoutParams cancelLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cancelLp.leftMargin = dp(8);
+        buttons.addView(cancel, cancelLp);
         root.addView(buttons);
 
         setContentView(root);
@@ -220,7 +226,21 @@ public class FolderPickerActivity extends Activity {
             File primary = Environment.getExternalStorageDirectory();
             if (primary != null) roots.add(primary);
         }
+
+        // ВРЕМЕННО для теста редизайна 24.12.2026 (по просьбе Ceyhun — увидеть сетку из двух
+        // карточек без физически подключённой флешки). Не настоящий съёмный накопитель, просто
+        // записываемая папка внутри песочницы приложения. Убрать перед финальной сборкой для
+        // магнитолы (или когда реальная флешка будет под рукой для настоящего теста).
+        if (DEBUG_EMULATE_SECOND_ROOT) {
+            File fake = getExternalCacheDir();
+            if (fake != null) {
+                fake = new File(fake, "fake_flash_drive_test");
+                if (fake.exists() || fake.mkdirs()) roots.add(fake);
+            }
+        }
     }
+
+    private static final boolean DEBUG_EMULATE_SECOND_ROOT = true;
 
     /** ".../<корень_тома>/Android/data/<package>/files" -> "<корень_тома>" (4 уровня вверх). */
     private static File volumeRootFromAppFilesDir(File filesDir) {

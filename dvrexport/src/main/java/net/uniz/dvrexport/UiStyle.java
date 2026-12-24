@@ -16,9 +16,14 @@ final class UiStyle {
     private UiStyle() {
     }
 
-    /** Нейтральный серо-синий цвет для карточек хранилища — намеренно не входит в палитру
-     * цветов категорий DVR (синий/красный/зелёный/фиолетовый), чтобы не намекать на категорию. */
-    static final int STORAGE_CARD_COLOR = Color.rgb(90, 100, 115);
+    /** Синий цвет карточек хранилища — тот же, что был показан Ceyhun в макете при сверке
+     * формулы блика/градиента (24.12.2026); намеренно не входит в палитру цветов категорий DVR
+     * (красный/зелёный/фиолетовый), чтобы не намекать, что это тоже категория файлов. */
+    static final int STORAGE_CARD_COLOR = Color.rgb(55, 138, 221);
+
+    /** Нейтрально-серый — для второстепенных действий (например, "Отмена"), чтобы они не
+     * конкурировали по вниманию с основной синей кнопкой, но были в том же объёмном стиле. */
+    static final int SECONDARY_BUTTON_COLOR = Color.rgb(130, 130, 130);
 
     static Drawable volumetricDrawable(int color, int radiusPx, int strokePx) {
         GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
