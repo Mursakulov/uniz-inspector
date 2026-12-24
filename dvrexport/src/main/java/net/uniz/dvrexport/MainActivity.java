@@ -164,46 +164,46 @@ public class MainActivity extends Activity {
         int padH = dp(10);
         leftCol.setPadding(padH, dp(10), padH, dp(10));
 
-        // Переключатель языка — вернулись к компактному кругу с текущим кодом (AZ/RU/EN) и
-        // циклическим переключением по тапу (как было изначально), плюс две точечные правки
-        // по итогам обсуждения 24.12.2026: (1) значок глобуса слева от круга — статичная,
-        // некликабельная подпись "это язык", чтобы не путать круг с аватаркой; (2) область тапа
-        // увеличена до рекомендованного Android минимума (48dp) без увеличения самого видимого
-        // круга — кликабельный элемент это прозрачный контейнер 48x48dp, а сам круг (40dp)
-        // внутри него только визуальный, по центру. Громоздкую капсулу с тремя кодами сразу
-        // убрали — решили, что это избыточно для вспомогательной кнопки.
+        // Переключатель языка — одна капсула (дизайн фона/формы из b123), но внутри не три кода,
+        // а глобус + один текущий код (AZ/RU/EN), тап по всей капсуле цикличный, как было
+        // изначально (обсуждение 24.12.2026: громоздкость была именно от трёх кодов сразу, а не
+        // от самой формы капсулы — её решили оставить). Глобус внутри капсулы белый — фон
+        // капсулы цветной (STORAGE_CARD_COLOR), в отличие от отдельно стоящего глобуса на
+        // светлой панели (b124/b125), где потребовался тёмно-серый цвет.
         LinearLayout langRow = new LinearLayout(this);
         langRow.setOrientation(LinearLayout.HORIZONTAL);
-        langRow.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        langRow.setGravity(Gravity.END);
 
-        int globeIconD = dp(18);
-        GlobeIconView globeIcon = new GlobeIconView(this);
-        LinearLayout.LayoutParams globeIconLp = new LinearLayout.LayoutParams(globeIconD, globeIconD);
-        globeIconLp.rightMargin = dp(6);
-        langRow.addView(globeIcon, globeIconLp);
-
-        int azDiameter = dp(40);
-        int tapTargetD = dp(48);
-        final TextView langBtn = new TextView(this);
-        langBtn.setText(T.code());
-        langBtn.setTextSize(12);
-        langBtn.setTextColor(Color.WHITE);
-        langBtn.setGravity(Gravity.CENTER);
-        langBtn.setBackground(volumetricButtonDrawable(UiStyle.STORAGE_CARD_COLOR, azDiameter));
-        if (Build.VERSION.SDK_INT >= 21) langBtn.setElevation(dp(2));
-
-        FrameLayout langTapTarget = new FrameLayout(this);
-        FrameLayout.LayoutParams langBtnLp = new FrameLayout.LayoutParams(azDiameter, azDiameter);
-        langBtnLp.gravity = Gravity.CENTER;
-        langTapTarget.addView(langBtn, langBtnLp);
-        langTapTarget.setOnClickListener(new View.OnClickListener() {
+        int capsuleH = dp(44);
+        LinearLayout langCapsule = new LinearLayout(this);
+        langCapsule.setOrientation(LinearLayout.HORIZONTAL);
+        langCapsule.setGravity(Gravity.CENTER_VERTICAL);
+        langCapsule.setBackground(volumetricButtonDrawable(UiStyle.STORAGE_CARD_COLOR, capsuleH / 2));
+        langCapsule.setPadding(dp(12), dp(4), dp(14), dp(4));
+        if (Build.VERSION.SDK_INT >= 21) langCapsule.setElevation(dp(2));
+        langCapsule.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 T.next(MainActivity.this);
                 recreate();
             }
         });
-        langRow.addView(langTapTarget, new LinearLayout.LayoutParams(tapTargetD, tapTargetD));
+
+        int globeIconD = dp(18);
+        GlobeIconView globeIcon = new GlobeIconView(this);
+        globeIcon.setLineColor(Color.WHITE);
+        LinearLayout.LayoutParams globeIconLp = new LinearLayout.LayoutParams(globeIconD, globeIconD);
+        globeIconLp.rightMargin = dp(8);
+        langCapsule.addView(globeIcon, globeIconLp);
+
+        TextView langCodeText = new TextView(this);
+        langCodeText.setText(T.code());
+        langCodeText.setTextSize(13);
+        langCodeText.setTextColor(Color.WHITE);
+        langCapsule.addView(langCodeText);
+
+        langRow.addView(langCapsule, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, capsuleH));
 
         // MATCH_PARENT — без этого Gravity.END на langRow не имел эффекта (строка сжималась по
         // содержимому и реального выравнивания по правому краю не было). Плюс отступ снизу —
