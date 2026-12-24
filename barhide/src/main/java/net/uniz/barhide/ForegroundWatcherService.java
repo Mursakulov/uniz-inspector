@@ -1,0 +1,295 @@
+package net.uniz.barhide;
+
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.Service;
+import android.app.usage.UsageEvents;
+import android.app.usage.UsageStatsManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.Configuration;
+import android.graphics.PixelFormat;
+import android.graphics.Typeface;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.text.format.DateFormat;
+import android.util.Log;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+
+/**
+ * Держит статус-бар магнитолы спрятанным постоянно (кроме короткого окна показа по тапу),
+ * и рисует свой клон часов поверх (см. Constants — расчёт позиции/шрифта по декомпиляции
+ * com.android.systemui, 2026-12-24/25).
+ *
+ * Логика:
+ *  - Сразу при старте (после BOOT_COMPLETED) узнаём реальное текущее переднее приложение и
+ *    шлём HIDE — бар спрятан с первой секунды, тапать ничего не нужно.
+ *  - Опрашиваем UsageStatsManager раз в FOREGROUND_POLL_INTERVAL_MS; при каждой смене переднего
+ *    приложения, пока бар спрятан, пересылаем HIDE с новым именем пакета (так бар остаётся
+ *    спрятанным при переключении между любыми приложениями).
+ *  - Тап по невидимой зоне: первый тап — показать (SHOW) + таймер AUTO_HIDE_DELAY_MS; повторный
+ *    тап в пределах этого окна — спрятать раньше (отменяет таймер, шлёт HIDE сразу).
+ *  - Пока бар показан (окно после тапа) — клон часов прячем, чтобы не было каши из двух часов
+ *    одновременно; показываем клон обратно, как только бар снова спрятан.
+ */
+public class ForegroundWatcherService extends Service {
+
+    private static final String TAG = "BarHideService";
+    private static final String CHANNEL_ID = "barhide_silent";
+    private static final int NOTIFICATION_ID = 1;
+
+    private WindowManager windowManager;
+    private FrameLayout overlayRoot;
+    private TextView clockView;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+
+    private String lastForegroundPackage;
+    private String lastHiddenPackage;
+    private boolean isBarHidden;
+    private boolean showTimerActive;
+
+    private final Runnable clockTickRunnable = new Runnable() {
+        @Override
+        public void run() {
+            updateClockText();
+            handler.postDelayed(this, 1000L);
+        }
+    };
+
+    private final Runnable foregroundPollRunnable = new Runnable() {
+        @Override
+        public void run() {
+            pollForeground();
+            writeHeartbeat();
+            handler.postDelayed(this, Constants.FOREGROUND_POLL_INTERVAL_MS);
+        }
+    };
+
+    private final Runnable autoHideRunnable = new Runnable() {
+        @Override
+        public void run() {
+            showTimerActive = false;
+            hideBarNow();
+        }
+    };
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        startForegroundSilently();
+        createOverlay();
+
+        String initial = getCurrentForegroundPackage();
+        lastForegroundPackage = initial;
+        hideBarNow(); // спрятать сразу при старте, без ожидания первого тапа
+
+        handler.post(clockTickRunnable);
+        handler.post(foregroundPollRunnable);
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        return START_STICKY;
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    @Override
+    public void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        if (windowManager != null && overlayRoot != null) {
+            try {
+                windowManager.removeView(overlayRoot);
+            } catch (Exception e) {
+                Log.w(TAG, "removeView failed", e);
+            }
+        }
+        super.onDestroy();
+    }
+
+    // ---- оверлей (невидимая зона + клон часов) ----
+
+    private void createOverlay() {
+        windowManager = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
+
+        overlayRoot = new FrameLayout(this);
+        overlayRoot.setOnClickListener(v -> onZoneTapped());
+
+        clockView = new TextView(this);
+        FrameLayout.LayoutParams clockParams = new FrameLayout.LayoutParams(
+                Constants.CLOCK_WIDTH, Constants.CLOCK_HEIGHT);
+        clockParams.leftMargin = Constants.CLOCK_OFFSET_X;
+        clockParams.topMargin = Constants.CLOCK_OFFSET_Y;
+        clockView.setLayoutParams(clockParams);
+        clockView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 38f);
+        clockView.setTypeface(Typeface.DEFAULT_BOLD);
+        clockView.setGravity(Gravity.CENTER_VERTICAL);
+        clockView.setTextColor(isNightMode() ? 0xFFE1E2E9 : 0xFF262626);
+        clockView.setClickable(false);
+        clockView.setSingleLine(true);
+        overlayRoot.addView(clockView);
+        updateClockText();
+
+        int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                : WindowManager.LayoutParams.TYPE_SYSTEM_ALERT;
+
+        // FLAG_NOT_FOCUSABLE — не перехватывать клавиатурный фокус у приложения под нами.
+        // FLAG_NOT_TOUCH_MODAL — обязательно: без него это маленькое окно 160x80 станет
+        // модальным и будет глотать ВСЕ тапы по экрану, а не только по своей области (так
+        // устроены все floating-оверлеи, напр. "головы" чатов в Messenger).
+        // FLAG_NOT_TOUCHABLE намеренно НЕ ставим — зона должна ловить тапы по себе.
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                Constants.ZONE_WIDTH, Constants.ZONE_HEIGHT,
+                type,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                PixelFormat.TRANSLUCENT);
+        params.gravity = Gravity.TOP | Gravity.START;
+        params.x = Constants.ZONE_X;
+        params.y = Constants.ZONE_Y;
+
+        windowManager.addView(overlayRoot, params);
+    }
+
+    private boolean isNightMode() {
+        int mode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        return mode == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    private void updateClockText() {
+        if (clockView == null) return;
+        String pattern = DateFormat.is24HourFormat(this) ? "HH:mm" : "hh:mm a";
+        // Примечание: 24-часовой формат ("HH:mm") совпадает с заводским пиксель-в-пиксель.
+        // 12-часовой у заводских часов устроен иначе (AM/PM маркер перед временем, своя
+        // логика переноса) — здесь упрощённый аналог, не сверен вживую.
+        String text = new SimpleDateFormat(pattern, Locale.getDefault()).format(new Date());
+        clockView.setText(text);
+    }
+
+    private void updateClockVisibility() {
+        if (clockView != null) {
+            clockView.setVisibility(isBarHidden ? android.view.View.VISIBLE : android.view.View.GONE);
+        }
+    }
+
+    // ---- тап по зоне ----
+
+    private void onZoneTapped() {
+        if (!showTimerActive) {
+            // первый тап: показать бар
+            handler.removeCallbacks(autoHideRunnable);
+            showBarNow();
+            showTimerActive = true;
+            handler.postDelayed(autoHideRunnable, Constants.AUTO_HIDE_DELAY_MS);
+        } else {
+            // повторный тап в пределах таймера: спрятать раньше
+            handler.removeCallbacks(autoHideRunnable);
+            showTimerActive = false;
+            hideBarNow();
+        }
+    }
+
+    private void showBarNow() {
+        String pkg = lastHiddenPackage != null ? lastHiddenPackage : lastForegroundPackage;
+        sendBroadcastTo(Constants.ACTION_SHOW_STATUS_BAR, pkg);
+        isBarHidden = false;
+        updateClockVisibility();
+    }
+
+    private void hideBarNow() {
+        String pkg = lastForegroundPackage;
+        sendBroadcastTo(Constants.ACTION_HIDE_STATUS_BAR, pkg);
+        lastHiddenPackage = pkg;
+        isBarHidden = true;
+        updateClockVisibility();
+    }
+
+    private void sendBroadcastTo(String action, String packageName) {
+        Intent intent = new Intent(action);
+        intent.putExtra(Constants.EXTRA_PACKAGE_NAME, packageName == null ? "" : packageName);
+        sendBroadcast(intent);
+    }
+
+    // ---- слежение за передним приложением ----
+
+    private void pollForeground() {
+        String current = getCurrentForegroundPackage();
+        if (current == null || current.equals(lastForegroundPackage)) {
+            return;
+        }
+        lastForegroundPackage = current;
+        if (isBarHidden) {
+            // бар должен оставаться спрятанным на любом приложении — пересылаем HIDE с новым именем
+            sendBroadcastTo(Constants.ACTION_HIDE_STATUS_BAR, current);
+            lastHiddenPackage = current;
+        }
+    }
+
+    private String getCurrentForegroundPackage() {
+        try {
+            UsageStatsManager usm = (UsageStatsManager) getSystemService(Context.USAGE_STATS_SERVICE);
+            if (usm == null) return null;
+            long end = System.currentTimeMillis();
+            long begin = end - 10_000L;
+            UsageEvents events = usm.queryEvents(begin, end);
+            String result = null;
+            UsageEvents.Event event = new UsageEvents.Event();
+            while (events.hasNextEvent()) {
+                events.getNextEvent(event);
+                if (event.getEventType() == UsageEvents.Event.MOVE_TO_FOREGROUND) {
+                    result = event.getPackageName();
+                }
+            }
+            return result;
+            // Если "Доступ к данным об использовании" не выдан — queryEvents просто не вернёт
+            // событий, result останется null, смена приложения не поймается. Это ожидаемое и
+            // известное ограничение, не ошибка (см. MainActivity — там это проверяется и
+            // предлагается включить вручную при первом запуске).
+        } catch (Exception e) {
+            Log.w(TAG, "getCurrentForegroundPackage failed", e);
+            return null;
+        }
+    }
+
+    // ---- heartbeat для watchdog ----
+
+    private void writeHeartbeat() {
+        SharedPreferences prefs = getSharedPreferences(Constants.PREFS_NAME, MODE_PRIVATE);
+        prefs.edit().putLong(Constants.PREF_LAST_HEARTBEAT, System.currentTimeMillis()).apply();
+    }
+
+    private void startForegroundSilently() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            NotificationChannel channel = new NotificationChannel(
+                    CHANNEL_ID, "BarHide", NotificationManager.IMPORTANCE_MIN);
+            channel.setShowBadge(false);
+            nm.createNotificationChannel(channel);
+
+            android.app.Notification notification = new android.app.Notification.Builder(this, CHANNEL_ID)
+                    .setContentTitle(getString(R.string.app_name))
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setPriority(android.app.Notification.PRIORITY_MIN)
+                    .setOngoing(true)
+                    .build();
+            startForeground(NOTIFICATION_ID, notification);
+        }
+    }
+}

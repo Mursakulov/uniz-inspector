@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:sharedUserId="android.uid.system">
+    <!-- sharedUserId="android.uid.system" — попытка максимум (по решению Ceyhun 2026-12-25).
+         Подпись совпадает с заводскими APK (см. keystore/README.md), но это обычный APK в
+         /data/app, а не системное приложение в /system — PackageManager на чистом AOSP обычно
+         отказывает в установке именно по этой причине. Если первая же установка откажет —
+         убрать эту строку целиком и пересобрать, остальной код не зависит от неё. -->
+
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- Нужно, чтобы опрашивать, какое приложение сейчас реально на переднем плане
+         (UsageStatsManager), без Accessibility. Appop-разрешение — выдаётся молча только если
+         подпись/sharedUserId это позволят, иначе одноразовый поход в "Доступ к данным об
+         использовании" (MainActivity сам откроет этот экран при первом запуске). -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+
+    <application
+        android:allowBackup="false"
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".WatchdogReceiver"
+            android:exported="false" />
+
+        <service
+            android:name=".ForegroundWatcherService"
+            android:exported="false" />
+
+    </application>
+</manifest>

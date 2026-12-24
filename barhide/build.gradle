@@ -1,0 +1,54 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'net.uniz.barhide'
+    compileSdk 34
+
+    // Та же платформенная подпись, что и у dvrexport — см. keystore/README.md.
+    // Нужна в первую очередь ради попытки sharedUserId="android.uid.system" (см. манифест) и
+    // ради надежды на автоматическую выдачу SYSTEM_ALERT_WINDOW/PACKAGE_USAGE_STATS без похода
+    // в настройки (не подтверждено, проверяется первой установкой).
+    signingConfigs {
+        platform {
+            storeFile file("../keystore/aosp-platform-testkey.p12")
+            storePassword "uniz-aosp-platform-testkey"
+            keyAlias "platform"
+            keyPassword "uniz-aosp-platform-testkey"
+            storeType "PKCS12"
+        }
+    }
+
+    defaultConfig {
+        applicationId 'net.uniz.barhide'
+        minSdk 21
+        // Та же логика, что и у остальных модулей: магнитола — Android 9 (SDK 28).
+        targetSdk 28
+        versionCode 1
+        versionName '0.1'
+
+        buildConfigField "String", "BUILD_NUMBER",
+                "\"" + (System.getenv("GITHUB_RUN_NUMBER") ?: "local") + "\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.platform
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
