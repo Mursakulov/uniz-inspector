@@ -169,20 +169,24 @@ public class MainActivity extends Activity {
         LinearLayout langRow = new LinearLayout(this);
         langRow.setOrientation(LinearLayout.HORIZONTAL);
         langRow.setGravity(Gravity.END);
+        // Фиксированный диаметр (не text-зависимый wrap_content) — чтобы круг не "гулял" по
+        // размеру между AZ/RU/EN (у разных букв разная ширина глифа). Взят по текущему виду
+        // кнопки (b121: паддинг 10dp + текст 12sp) с небольшим запасом. Обсуждение 24.12.2026 —
+        // форма круга (не просто скруглённый прямоугольник, как у кнопок папок) отдельно сигналит
+        // "это элемент другого класса", вместе с уменьшенным размером.
+        int azDiameter = dp(40);
         final Button langBtn = new Button(this);
         langBtn.setAllCaps(false);
         langBtn.setText(T.code());
         langBtn.setTextSize(12);
         langBtn.setTextColor(Color.WHITE);
-        langBtn.setBackground(volumetricButtonDrawable(UiStyle.STORAGE_CARD_COLOR));
-        // Вспомогательная кнопка, не должна весить как настоящие кнопки папок ниже: убираем
-        // навязанные темой Button minWidth/minHeight (~88dp/48dp) и тесним паддинги — раньше из-за
-        // этого "AZ" была почти такой же крупной, как "Adi videolar". Обсуждение 24.12.2026.
+        langBtn.setGravity(Gravity.CENTER);
+        langBtn.setBackground(volumetricButtonDrawable(UiStyle.STORAGE_CARD_COLOR, azDiameter));
         langBtn.setMinWidth(0);
         langBtn.setMinimumWidth(0);
         langBtn.setMinHeight(0);
         langBtn.setMinimumHeight(0);
-        langBtn.setPadding(dp(10), dp(4), dp(10), dp(4));
+        langBtn.setPadding(0, 0, 0, 0);
         if (Build.VERSION.SDK_INT >= 21) langBtn.setElevation(dp(2));
         langBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -191,7 +195,7 @@ public class MainActivity extends Activity {
                 recreate();
             }
         });
-        langRow.addView(langBtn);
+        langRow.addView(langBtn, new LinearLayout.LayoutParams(azDiameter, azDiameter));
         // MATCH_PARENT — без этого Gravity.END на langRow не имел эффекта (строка сжималась по
         // содержимому и реального выравнивания по правому краю не было). Плюс отступ снизу —
         // "воздух" перед первой настоящей кнопкой папки.
@@ -458,8 +462,12 @@ public class MainActivity extends Activity {
      * края (затухающий к середине), как специфический блик на глянцевой кнопке в мокапе B.
      */
     private android.graphics.drawable.Drawable volumetricButtonDrawable(int color) {
-        int radius = dp(14);
+        return volumetricButtonDrawable(color, dp(14));
+    }
 
+    /** Та же объёмная заливка, но с явным радиусом скругления — радиус >= половины стороны
+     *  даёт настоящий круг (для квадратного бокса), а не просто сильно скруглённый прямоугольник. */
+    private android.graphics.drawable.Drawable volumetricButtonDrawable(int color, int radius) {
         GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{lighten(color, 0.45f), color, darken(color, 0.30f)});
         base.setCornerRadius(radius);
