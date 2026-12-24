@@ -164,50 +164,47 @@ public class MainActivity extends Activity {
         int padH = dp(10);
         leftCol.setPadding(padH, dp(10), padH, dp(10));
 
-        // Переключатель языка — капсула вместо круга с буквами (обсуждение 24.12.2026): внешняя
-        // критика справедливо указала, что круг с двумя буквами визуально неотличим от
-        // "аватарки"/инициалов пользователя, а чистый значок глобуса без подписи сам по себе
-        // неоднозначен (может читаться как "сеть/интернет/мир", а не именно "язык"). Капсула
-        // совмещает оба сигнала: слева — универсальный значок глобуса (однозначно "не кнопка
-        // папки, не аватар"), справа — все три кода сразу (AZ, RU, EN), активный подсвечен; тап
-        // по конкретному коду переключает язык напрямую, без цикла. Порядок слева направо:
-        // AZ, RU, EN — приложение стартует на азербайджанском, второй код — русский. Высота
-        // капсулы 44dp — ближе к рекомендованному Android минимуму touch-target (48dp), чем
-        // прежний тесный круг 40dp.
+        // Переключатель языка — вернулись к компактному кругу с текущим кодом (AZ/RU/EN) и
+        // циклическим переключением по тапу (как было изначально), плюс две точечные правки
+        // по итогам обсуждения 24.12.2026: (1) значок глобуса слева от круга — статичная,
+        // некликабельная подпись "это язык", чтобы не путать круг с аватаркой; (2) область тапа
+        // увеличена до рекомендованного Android минимума (48dp) без увеличения самого видимого
+        // круга — кликабельный элемент это прозрачный контейнер 48x48dp, а сам круг (40dp)
+        // внутри него только визуальный, по центру. Громоздкую капсулу с тремя кодами сразу
+        // убрали — решили, что это избыточно для вспомогательной кнопки.
         LinearLayout langRow = new LinearLayout(this);
         langRow.setOrientation(LinearLayout.HORIZONTAL);
-        langRow.setGravity(Gravity.END);
+        langRow.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
 
-        int capsuleH = dp(44);
-        LinearLayout langCapsule = new LinearLayout(this);
-        langCapsule.setOrientation(LinearLayout.HORIZONTAL);
-        langCapsule.setGravity(Gravity.CENTER_VERTICAL);
-        langCapsule.setBackground(volumetricButtonDrawable(UiStyle.STORAGE_CARD_COLOR, capsuleH / 2));
-        langCapsule.setPadding(dp(3), dp(3), dp(10), dp(3));
-        if (Build.VERSION.SDK_INT >= 21) langCapsule.setElevation(dp(2));
-
-        int globeBoxD = dp(30);
-        FrameLayout globeBox = new FrameLayout(this);
-        GradientDrawable globeBg = new GradientDrawable();
-        globeBg.setShape(GradientDrawable.OVAL);
-        globeBg.setColor(Color.argb(50, 255, 255, 255));
-        globeBox.setBackground(globeBg);
-        GlobeIconView globeIcon = new GlobeIconView(this);
         int globeIconD = dp(18);
-        FrameLayout.LayoutParams globeIconLp = new FrameLayout.LayoutParams(globeIconD, globeIconD);
-        globeIconLp.gravity = Gravity.CENTER;
-        globeBox.addView(globeIcon, globeIconLp);
-        LinearLayout.LayoutParams globeBoxLp = new LinearLayout.LayoutParams(globeBoxD, globeBoxD);
-        globeBoxLp.rightMargin = dp(8);
-        langCapsule.addView(globeBox, globeBoxLp);
+        GlobeIconView globeIcon = new GlobeIconView(this);
+        LinearLayout.LayoutParams globeIconLp = new LinearLayout.LayoutParams(globeIconD, globeIconD);
+        globeIconLp.rightMargin = dp(6);
+        langRow.addView(globeIcon, globeIconLp);
 
-        int curLang = T.current(); // 0=RU, 1=AZ, 2=EN
-        langCapsule.addView(langCodeChip("AZ", 1, curLang == 1));
-        langCapsule.addView(langCodeChip("RU", 0, curLang == 0));
-        langCapsule.addView(langCodeChip("EN", 2, curLang == 2));
+        int azDiameter = dp(40);
+        int tapTargetD = dp(48);
+        final TextView langBtn = new TextView(this);
+        langBtn.setText(T.code());
+        langBtn.setTextSize(12);
+        langBtn.setTextColor(Color.WHITE);
+        langBtn.setGravity(Gravity.CENTER);
+        langBtn.setBackground(volumetricButtonDrawable(UiStyle.STORAGE_CARD_COLOR, azDiameter));
+        if (Build.VERSION.SDK_INT >= 21) langBtn.setElevation(dp(2));
 
-        langRow.addView(langCapsule, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, capsuleH));
+        FrameLayout langTapTarget = new FrameLayout(this);
+        FrameLayout.LayoutParams langBtnLp = new FrameLayout.LayoutParams(azDiameter, azDiameter);
+        langBtnLp.gravity = Gravity.CENTER;
+        langTapTarget.addView(langBtn, langBtnLp);
+        langTapTarget.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                T.next(MainActivity.this);
+                recreate();
+            }
+        });
+        langRow.addView(langTapTarget, new LinearLayout.LayoutParams(tapTargetD, tapTargetD));
+
         // MATCH_PARENT — без этого Gravity.END на langRow не имел эффекта (строка сжималась по
         // содержимому и реального выравнивания по правому краю не было). Плюс отступ снизу —
         // "воздух" перед первой настоящей кнопкой папки.
@@ -881,7 +878,7 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Значок "глобус" для капсулы переключателя языка — круг + горизонтальная линия-экватор +
+     * Значок "глобус" рядом с круглой кнопкой языка — круг + горизонтальная линия-экватор +
      * узкий вертикальный овал-меридиан, всё белым контуром. Геометрия (радиус овала = 0.42 от
      * радиуса круга) заранее проверена отдельным рендером (cairo) перед переносом в Android —
      * не нарисована на глаз из памяти, а именно простая проверенная геометрическая конструкция
@@ -909,35 +906,6 @@ public class MainActivity extends Activity {
             float rx = r * 0.42f;
             canvas.drawOval(cx - rx, cy - r, cx + rx, cy + r, p);
         }
-    }
-
-    /** Один код языка в капсуле (AZ/RU/EN) — активный подсвечен полупрозрачной плашкой, тап
-     *  переключает язык напрямую (T.set), без цикла. */
-    private TextView langCodeChip(String label, final int which, boolean active) {
-        TextView tv = new TextView(this);
-        tv.setText(label);
-        tv.setTextSize(13);
-        tv.setTextColor(Color.WHITE);
-        tv.setGravity(Gravity.CENTER);
-        tv.setPadding(dp(8), dp(4), dp(8), dp(4));
-        if (active) {
-            GradientDrawable bg = new GradientDrawable();
-            bg.setShape(GradientDrawable.RECTANGLE);
-            bg.setCornerRadius(dp(12));
-            bg.setColor(Color.argb(56, 255, 255, 255));
-            tv.setBackground(bg);
-            tv.setAlpha(1f);
-        } else {
-            tv.setAlpha(0.55f);
-        }
-        tv.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                T.set(MainActivity.this, which);
-                recreate();
-            }
-        });
-        return tv;
     }
 
     private void applyDotStyle(SelectionDotView dot, boolean sel) {
