@@ -788,9 +788,9 @@ public class MainActivity extends Activity {
         // выбора файла (не при снятии выбора), затем сама гаснет. Обсуждение 24.12.2026.
         final TextView flash = new TextView(this);
         flash.setTextColor(Color.WHITE);
-        flash.setTypeface(flash.getTypeface(), android.graphics.Typeface.BOLD);
+        flash.setTypeface(android.graphics.Typeface.DEFAULT); // не bold — легче, воздушнее
         flash.setTextSize(TypedValue.COMPLEX_UNIT_PX, thumbH * 0.32f);
-        flash.setShadowLayer(dp(6), 0, 0, Color.argb(190, 0, 0, 0));
+        flash.setShadowLayer(dp(8), 0, 0, Color.argb(110, 0, 0, 0)); // мягче и светлее тень
         flash.setAlpha(0f);
         flash.setVisibility(View.INVISIBLE);
         box.addView(flash, new FrameLayout.LayoutParams(
@@ -869,10 +869,13 @@ public class MainActivity extends Activity {
         flash.setText(String.valueOf(order));
         flash.setAlpha(0f);
         flash.setVisibility(View.VISIBLE);
-        flash.animate().alpha(1f).setDuration(120).withEndAction(new Runnable() {
+        final android.view.animation.Interpolator ease =
+                new android.view.animation.AccelerateDecelerateInterpolator();
+        // Пик не 1.0, а 0.78 — цифра лёгкая, полупрозрачная, сквозь неё видно превью, не "печать".
+        flash.animate().alpha(0.78f).setInterpolator(ease).setDuration(160).withEndAction(new Runnable() {
             @Override
             public void run() {
-                flash.animate().alpha(0f).setStartDelay(260).setDuration(220)
+                flash.animate().alpha(0f).setInterpolator(ease).setStartDelay(220).setDuration(300)
                         .withEndAction(new Runnable() {
                             @Override
                             public void run() {
