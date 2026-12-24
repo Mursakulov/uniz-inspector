@@ -12,8 +12,11 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.drawable.GradientDrawable;
+import android.database.Cursor;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.DocumentsContract;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -27,6 +30,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
@@ -454,12 +459,15 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != RESULT_OK || data == null) return;
+        if (requestCode != REQ_FOLDER_BATCH) return;
+        String docUriStr = data.getStringExtra(FolderPickerActivity.EXTRA_RESULT_DOC_URI);
+        if (docUriStr != null) {
+            downloadSelectedToDoc(Uri.parse(docUriStr));
+            return;
+        }
         String path = data.getStringExtra(FolderPickerActivity.EXTRA_RESULT_PATH);
         if (path == null) return;
-        File dir = new File(path);
-        if (requestCode == REQ_FOLDER_BATCH) {
-            downloadSelected(dir);
-        }
+        downloadSelected(new File(path));
     }
 
     // ---------------------------------------------------------------- small UI helpers
@@ -1192,6 +1200,124 @@ public class MainActivity extends Activity {
                 });
             }
         }).start();
+    }
+
+    /**
+     * То же самое, что {@link #downloadSelected(File)}, но для случая, когда назначение —
+     * USB-флешка через SAF (см. FolderPickerActivity): прямой java.io.File туда не пишет
+     * (подтверждено в реальном тесте 24.12.2026), поэтому файлы создаются и записываются через
+     * DocumentsContract/ContentResolver, без промежуточного temp-файла и атомарного rename
+     * (DocumentsContract этого не даёт так же просто, как java.io.File.renameTo) — при ошибке
+     * недописанный документ просто удаляется.
+     */
+    private void downloadSelectedToDoc(final Uri parentDocUri) {
+        final List<DvrClient.FileInfo> toDownload = new ArrayList<>(selected);
+        if (toDownload.isEmpty()) return;
+        clearSelectionMode();
+        status.setText(String.format(
+                T.t("Сохранение %1$d файлов...", "%1$d fayl saxlanılır...", "Saving %1$d files..."),
+                toDownload.size()));
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                int ok = 0;
+                final StringBuilder errors = new StringBuilder();
+                Set<String> existingNames = listDocChildNames(parentDocUri);
+                for (int i = 0; i < toDownload.size(); i++) {
+                    final DvrClient.FileInfo f = toDownload.get(i);
+                    final int idx = i + 1;
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            status.setText(String.format(T.t(
+                                    "Сохранение %1$d из %2$d: %3$s",
+                                    "Saxlanılır %1$d/%2$d: %3$s",
+                                    "Saving %1$d of %2$d: %3$s"),
+                                    idx, toDownload.size(), f.fileName));
+                        }
+                    });
+                    String name = uniqueDocName(existingNames, f.fileName);
+                    existingNames.add(name);
+                    Uri childUri = null;
+                    try {
+                        childUri = DocumentsContract.createDocument(
+                                getContentResolver(), parentDocUri, guessMimeType(name), name);
+                        if (childUri == null) throw new IOException("createDocument вернул null");
+                        OutputStream os = getContentResolver().openOutputStream(childUri);
+                        if (os == null) throw new IOException("openOutputStream вернул null");
+                        try {
+                            DvrClient.downloadToStream(f, os, null);
+                        } finally {
+                            os.close();
+                        }
+                        ok++;
+                    } catch (Throwable t) {
+                        errors.append(f.fileName).append(": ").append(t.getMessage()).append("\n");
+                        if (childUri != null) {
+                            try {
+                                DocumentsContract.deleteDocument(getContentResolver(), childUri);
+                            } catch (Throwable ignore) {
+                            }
+                        }
+                    }
+                }
+                final int okFinal = ok;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        String msg = String.format(T.t(
+                                "Готово: %1$d из %2$d файлов сохранено на флешку",
+                                "Hazır: %1$d/%2$d fayl fleş karta saxlanıldı",
+                                "Done: %1$d of %2$d files saved to the flash drive"),
+                                okFinal, toDownload.size());
+                        if (errors.length() > 0) {
+                            msg += "\n" + T.t("Ошибки:\n", "Xətalar:\n", "Errors:\n") + errors;
+                        }
+                        status.setText(msg);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private Set<String> listDocChildNames(Uri parentDocUri) {
+        Set<String> names = new HashSet<>();
+        Uri childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
+                parentDocUri, DocumentsContract.getDocumentId(parentDocUri));
+        Cursor c = null;
+        try {
+            c = getContentResolver().query(childrenUri,
+                    new String[]{DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null);
+            if (c != null) while (c.moveToNext()) names.add(c.getString(0));
+        } catch (Throwable ignore) {
+        } finally {
+            if (c != null) c.close();
+        }
+        return names;
+    }
+
+    private static String uniqueDocName(Set<String> existingNames, String name) {
+        if (!existingNames.contains(name)) return name;
+        String base = name, ext = "";
+        int dot = name.lastIndexOf('.');
+        if (dot > 0) {
+            base = name.substring(0, dot);
+            ext = name.substring(dot);
+        }
+        int i = 2;
+        String alt;
+        do {
+            alt = base + "_" + i + ext;
+            i++;
+        } while (existingNames.contains(alt));
+        return alt;
+    }
+
+    private static String guessMimeType(String name) {
+        String lower = name.toLowerCase(Locale.US);
+        if (lower.endsWith(".mp4")) return "video/mp4";
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+        return "application/octet-stream";
     }
 
     /**

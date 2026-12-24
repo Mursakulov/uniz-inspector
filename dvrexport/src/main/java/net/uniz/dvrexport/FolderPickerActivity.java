@@ -1,16 +1,19 @@
 package net.uniz.dvrexport;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.UriPermission;
+import android.database.Cursor;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
-import android.os.Process;
 import android.os.storage.StorageManager;
 import android.os.storage.StorageVolume;
+import android.provider.DocumentsContract;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -25,9 +28,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.io.BufferedReader;
 import java.io.File;
-import java.io.FileReader;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -37,9 +38,16 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Свой мини-проводник по папкам — системный SAF-пикер на этой магнитоле бросает на домашний
- * экран (см. docs/DVREXPORT-SPEC.md, раздел "Сохранить"), поэтому папку назначения пользователь
- * выбирает здесь, в момент нажатия "Сохранить", а не заранее одной строкой над списком.
+ * Свой мини-проводник по папкам — для внутренней памяти и обычных (раскрытых файловой системе)
+ * томов используется java.io.File напрямую. Для USB-флешки на этой магнитоле прямой File-доступ
+ * не проходит (подтверждено в реальном тесте 24.12.2026 — exists() даже на /mnt/media_rw/udisk
+ * возвращает false из процесса приложения), поэтому флешка подключается через SAF
+ * (StorageVolume.createAccessIntent() — разовый системный диалог "Allow", после чего разрешение
+ * сохраняется навсегда через takePersistableUriPermission и больше не спрашивается), а навигация
+ * внутри неё идёт через DocumentsContract вместо File. Важно: это НЕ общий SAF-chooser
+ * ("открыть/поделиться файлом"), который на этой магнитоле действительно бросает на домашний
+ * экран (см. docs/DVREXPORT-SPEC.md) — конкретно createAccessIntent() на этом устройстве работает
+ * нормально, проверено вживую.
  *
  * Редизайн 24.12.2026 (по пожеланиям Ceyhun — "красивый, дружелюбный проводник, как в CX
  * Explorer/Google Files"): корни хранилища показаны объёмными карточками (та же формула заливки,
@@ -49,6 +57,12 @@ import java.util.Set;
  */
 public class FolderPickerActivity extends Activity {
     public static final String EXTRA_RESULT_PATH = "result_path";
+    /** Результат из SAF-ветки (флешка): content:// URI папки внутри уже предоставленного дерева. */
+    public static final String EXTRA_RESULT_DOC_URI = "result_doc_uri";
+
+    private static final String PREFS = "prefs";
+    private static final String PREF_USB_TREE_URI = "usb_tree_uri";
+    private static final int REQ_SAF_ACCESS = 4242;
 
     private final List<File> roots = new ArrayList<>();
     private File current; // null => показываем список корней (внутр. память / флешки)
@@ -61,6 +75,14 @@ public class FolderPickerActivity extends Activity {
     private Button hereButton;
     private List<File> shownDirs;
     private boolean atRootList = true;
+
+    /** Разрешённое дерево флешки (SAF), либо null, если доступ ещё не предоставлен. */
+    private Uri usbTreeUri;
+    /** true, пока пользователь просматривает содержимое usbTreeUri (через DocumentsContract). */
+    private boolean docMode;
+    private final List<Uri> docStack = new ArrayList<>();
+    private final List<String> docNameStack = new ArrayList<>();
+    private List<DocEntry> shownDocDirs;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -124,6 +146,14 @@ public class FolderPickerActivity extends Activity {
         hereButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                if (docMode) {
+                    if (docStack.isEmpty()) return;
+                    Intent data = new Intent();
+                    data.putExtra(EXTRA_RESULT_DOC_URI, docStack.get(docStack.size() - 1).toString());
+                    setResult(RESULT_OK, data);
+                    finish();
+                    return;
+                }
                 if (current == null) return;
                 if (!current.exists() && !current.mkdirs()) {
                     Toast.makeText(FolderPickerActivity.this, T.t("Не удалось создать папку", "Qovluq yaradıla bilmədi", "Could not create the folder"), Toast.LENGTH_LONG).show();
@@ -160,12 +190,9 @@ public class FolderPickerActivity extends Activity {
         setContentView(root);
         TopInset.apply(root);
 
+        loadPersistedUsbTree();
         buildRoots();
         showRootList();
-        showDiagnostics(); // ВРЕМЕННО (24.12.2026): живой тест доступа к флешке из нашего
-        // процесса — группы CX Explorer (3003/9997/20046/50046, без media_rw=1023) из adb
-        // не объясняют, почему он видит флешку, а мы нет; смотрим то же самое у себя.
-        // Убрать этот вызов, когда разберёмся с флешкой.
 
         listView.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             @Override
@@ -180,104 +207,46 @@ public class FolderPickerActivity extends Activity {
         hereButton.setAlpha(enabled ? 1f : 0.65f);
     }
 
-    /**
-     * Было (баг, тест в машине 23.12, b103): стартовым "корнем" жёстко задавался
-     * Environment.getExternalStoragePublicDirectory(DIRECTORY_DOWNLOADS) — пользователю сразу
-     * показывали подпапку Download, а не корень накопителя, и флешка не находилась вовсе (поиск
-     * шёл только через StorageManager.getStorageVolumes() + приватный StorageVolume.getPath()
-     * через рефлексию — на этой кастомной прошивке Android 9 это либо тихо падает, либо не видит
-     * смонтированную флешку).
-     *
-     * Требование Ceyhun: максимально широкий доступ ко всей файловой системе устройства, включая
-     * любые подключённые накопители, без искусственных ограничений на стартовую точку. Основной
-     * механизм теперь — getExternalFilesDirs(null): этот системный метод даёт app-specific папку
-     * приложения НА КАЖДОМ смонтированном томе (внутренняя память + любая флешка/SD), не требуя
-     * вообще никаких доп. разрешений, и на Android 9 (в отличие от StorageVolume.getPath())
-     * работает надёжно даже на нестандартных прошивках. Поднимаемся от
-     * ".../<корень_тома>/Android/data/<package>/files" на 4 уровня вверх — получаем настоящий
-     * корень тома. Старый путь через StorageManager/StorageVolume оставлен как дополнительная
-     * попытка (вдруг добавит том, которого нет в getExternalFilesDirs на какой-то прошивке).
-     */
+    // ------------------------------------------------------------- USB-флешка через SAF
 
-    /**
-     * ВРЕМЕННО (24.12.2026): диалог с реальным результатом доступа к флешке из ПРОЦЕССА
-     * НАШЕГО приложения — группы процесса (adb shell даёт группы adb, не наши) и
-     * exists/isDirectory/canRead/list() по каждому известному пути. Декомпиляция CX
-     * Explorer показала его реальные группы в рантайме (3003/9997/20046/50046, без
-     * media_rw=1023) — то есть обычные группы доступа к хранилищу по UID приложения, не
-     * что-то специальное. Значит гипотеза про GID-стену неверна, и единственный способ
-     * узнать правду — посмотреть то же самое у себя, а не гадать дальше.
-     */
-    private void showDiagnostics() {
-        StringBuilder sb = new StringBuilder();
-        sb.append("PID=").append(Process.myPid())
-                .append("  UID=").append(Process.myUid()).append('\n');
-        try {
-            BufferedReader br = new BufferedReader(new FileReader("/proc/self/status"));
-            String line;
-            while ((line = br.readLine()) != null) {
-                if (line.startsWith("Groups:")) {
-                    sb.append(line.trim()).append('\n');
-                    break;
-                }
+    /** Читает сохранённое разрешение на дерево флешки (если оно ещё действительно). */
+    private void loadPersistedUsbTree() {
+        String saved = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_USB_TREE_URI, null);
+        if (saved == null) return;
+        Uri uri = Uri.parse(saved);
+        for (UriPermission p : getContentResolver().getPersistedUriPermissions()) {
+            if (p.getUri().equals(uri) && p.isReadPermission() && p.isWritePermission()) {
+                usbTreeUri = uri;
+                return;
             }
-            br.close();
-        } catch (Throwable t) {
-            sb.append("Groups: <ошибка: ").append(t).append(">\n");
         }
-        sb.append('\n');
-
-        String[] probe = {
-                "/storage/udisk", "/storage/udisk1", "/storage/udisk2",
-                "/mnt/media_rw/udisk", "/mnt/media_rw/udisk1", "/mnt/media_rw/udisk2",
-        };
-        for (String p : probe) {
-            File f = new File(p);
-            boolean ex = f.exists();
-            boolean dir = ex && f.isDirectory();
-            boolean canRead = ex && f.canRead();
-            String[] list = canRead ? f.list() : null;
-            sb.append(p).append('\n')
-                    .append("  exists=").append(ex)
-                    .append(" dir=").append(dir)
-                    .append(" canRead=").append(canRead)
-                    .append(" list=").append(list == null ? "null" : (list.length + " шт."))
-                    .append('\n');
-        }
-
-        TextView tv = new TextView(this);
-        tv.setText(sb.toString());
-        tv.setTextIsSelectable(true);
-        tv.setTextSize(12);
-        int pad = dp(16);
-        tv.setPadding(pad, pad, pad, pad);
-
-        new AlertDialog.Builder(this)
-                .setTitle("Диагностика флешки (временно)")
-                .setView(tv)
-                .setPositiveButton("OK", null)
-                .setNeutralButton("Запросить доступ (SAF)", new android.content.DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(android.content.DialogInterface dialog, int which) {
-                        requestSafAccessToRemovableVolume();
-                    }
-                })
-                .show();
+        // Система могла отозвать разрешение (например, если флешку когда-то переформатировали) —
+        // сохранённая ссылка больше не действительна, сбрасываем её.
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(PREF_USB_TREE_URI).apply();
     }
 
-    private static final int REQ_SAF_ACCESS = 4242;
+    /** Есть ли прямо сейчас физически подключённый съёмный том (независимо от того, дали ли мы
+     *  уже SAF-доступ к нему) — чтобы не показывать карточку флешки, когда её вообще нет. */
+    private boolean hasRemovableVolume() {
+        if (Build.VERSION.SDK_INT < 24) return false;
+        try {
+            StorageManager sm = (StorageManager) getSystemService(Context.STORAGE_SERVICE);
+            for (StorageVolume v : sm.getStorageVolumes()) {
+                if (!v.isPrimary()) return true;
+            }
+        } catch (Throwable ignore) {
+        }
+        return false;
+    }
 
-    /**
-     * ВРЕМЕННО (24.12.2026): отдельная, более узкая проверка, чем общий SAF-chooser
-     * ("открыть/поделиться файлом"), про который уже было известно, что он на этой
-     * магнитоле бросает на домашний экран (см. класс-комментарий вверху файла). Здесь —
-     * именно разовый системный запрос доступа К ТОМУ через
-     * StorageVolume.createAccessIntent(), а не общий chooser. Раньше не проверялось,
-     * падает ли конкретно этот экран так же — тест покажет прямо здесь, в машине.
-     */
+    /** Разовый системный запрос доступа к съёмному тому (StorageManager.getStorageVolumes() +
+     *  StorageVolume.createAccessIntent()) — НЕ общий SAF-chooser ("открыть/поделиться файлом"),
+     *  который на этой магнитоле ломается; этот конкретный экран проверен и работает. */
     private void requestSafAccessToRemovableVolume() {
         if (Build.VERSION.SDK_INT < 26) {
-            Toast.makeText(this, "SDK " + Build.VERSION.SDK_INT + " < 26 — createAccessIntent() недоступен", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, T.t("Эта версия Android слишком старая для доступа к флешке",
+                    "Bu Android versiyası fleş karta giriş üçün çox köhnədir",
+                    "This Android version is too old for flash-drive access"), Toast.LENGTH_LONG).show();
             return;
         }
         try {
@@ -289,33 +258,146 @@ public class FolderPickerActivity extends Activity {
                     break;
                 }
             }
-            if (target == null) {
-                Toast.makeText(this, "Съёмный том не найден через getStorageVolumes()", Toast.LENGTH_LONG).show();
-                return;
-            }
+            if (target == null) return;
             Intent intent = target.createAccessIntent(null);
-            if (intent == null) {
-                Toast.makeText(this, "createAccessIntent() вернул null", Toast.LENGTH_LONG).show();
-                return;
-            }
+            if (intent == null) return;
             startActivityForResult(intent, REQ_SAF_ACCESS);
-        } catch (Throwable t) {
-            Toast.makeText(this, "Ошибка: " + t, Toast.LENGTH_LONG).show();
+        } catch (Throwable ignore) {
         }
     }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQ_SAF_ACCESS) {
-            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
-                Toast.makeText(this, "SAF дал доступ: " + data.getData(), Toast.LENGTH_LONG).show();
-            } else {
-                Toast.makeText(this, "SAF вернулся: resultCode=" + resultCode + " (data=" + data + ")", Toast.LENGTH_LONG).show();
+        if (requestCode != REQ_SAF_ACCESS) return;
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        try {
+            getContentResolver().takePersistableUriPermission(uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        } catch (Throwable ignore) {
+        }
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_USB_TREE_URI, uri.toString()).apply();
+        usbTreeUri = uri;
+        enterDocRoot();
+    }
+
+    /** Список подпапок через DocumentsContract (SAF) — используется вместо File.listFiles(). */
+    private static final class DocEntry {
+        final Uri uri;
+        final String name;
+
+        DocEntry(Uri uri, String name) {
+            this.uri = uri;
+            this.name = name;
+        }
+    }
+
+    private List<DocEntry> listDocChildren(Uri parentDocUri) {
+        List<DocEntry> out = new ArrayList<>();
+        Uri childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
+                parentDocUri, DocumentsContract.getDocumentId(parentDocUri));
+        Cursor c = null;
+        try {
+            c = getContentResolver().query(childrenUri, new String[]{
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE,
+            }, null, null, null);
+            if (c != null) {
+                while (c.moveToNext()) {
+                    String docId = c.getString(0);
+                    String name = c.getString(1);
+                    String mime = c.getString(2);
+                    if (name != null && !name.startsWith(".")
+                            && DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+                        out.add(new DocEntry(
+                                DocumentsContract.buildDocumentUriUsingTree(parentDocUri, docId), name));
+                    }
+                }
+            }
+        } catch (Throwable ignore) {
+        } finally {
+            if (c != null) c.close();
+        }
+        Collections.sort(out, new Comparator<DocEntry>() {
+            @Override
+            public int compare(DocEntry a, DocEntry b) {
+                return a.name.compareToIgnoreCase(b.name);
+            }
+        });
+        return out;
+    }
+
+    private void enterDocRoot() {
+        docMode = true;
+        atRootList = false;
+        docStack.clear();
+        docNameStack.clear();
+        Uri rootDoc = DocumentsContract.buildDocumentUriUsingTree(
+                usbTreeUri, DocumentsContract.getTreeDocumentId(usbTreeUri));
+        docStack.add(rootDoc);
+        docNameStack.add(rootShortLabel(null));
+        showDocDir();
+    }
+
+    private void showDocDir() {
+        setHereButtonEnabled(true);
+        rootsScroll.setVisibility(View.GONE);
+        pathLabel.setVisibility(View.GONE);
+        listView.setVisibility(View.VISIBLE);
+        buildDocBreadcrumbs();
+        shownDocDirs = listDocChildren(docStack.get(docStack.size() - 1));
+        listView.setAdapter(new DirRowAdapter());
+    }
+
+    private void buildDocBreadcrumbs() {
+        breadcrumbRow.removeAllViews();
+        breadcrumbScroll.setVisibility(View.VISIBLE);
+        for (int i = 0; i < docNameStack.size(); i++) {
+            final int idx = i;
+            TextView seg = new TextView(this);
+            seg.setText(docNameStack.get(i));
+            seg.setTextSize(12);
+            boolean isLast = i == docNameStack.size() - 1;
+            seg.setTextColor(isLast ? Color.DKGRAY : getResources().getColor(android.R.color.holo_blue_dark));
+            seg.setPadding(dp(2), dp(2), dp(2), dp(2));
+            if (!isLast) {
+                seg.setClickable(true);
+                seg.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        while (docStack.size() > idx + 1) {
+                            docStack.remove(docStack.size() - 1);
+                            docNameStack.remove(docNameStack.size() - 1);
+                        }
+                        showDocDir();
+                    }
+                });
+            }
+            breadcrumbRow.addView(seg);
+            if (!isLast) {
+                TextView sep = new TextView(this);
+                sep.setText(" \u203A ");
+                sep.setTextSize(12);
+                sep.setTextColor(Color.GRAY);
+                breadcrumbRow.addView(sep);
             }
         }
     }
 
+    /**
+     * ".../<корень_тома>/Android/data/<package>/files" -> "<корень_тома>" (4 уровня вверх).
+     *
+     * Было (баг, тест в машине 23.12, b103): стартовым "корнем" жёстко задавался
+     * Environment.getExternalStoragePublicDirectory(DIRECTORY_DOWNLOADS) — пользователю сразу
+     * показывали подпапку Download, а не корень накопителя.
+     *
+     * Основной механизм для внутренней памяти — getExternalFilesDirs(null): системный метод даёт
+     * app-specific папку приложения на каждом смонтированном томе, не требуя доп. разрешений.
+     * Для USB-флешки этот механизм и StorageVolume.getPath() (через рефлексию) ничего не находят
+     * на этой прошивке (см. docs/CAR-FINDINGS.md) — для неё используется SAF, см. выше.
+     */
     private void buildRoots() {
         roots.clear();
         Set<String> seen = new HashSet<>();
@@ -347,19 +429,10 @@ public class FolderPickerActivity extends Activity {
             }
         }
 
-        // Флешка в пользовательский USB-порт: подтверждено в реальном тесте в машине
-        // (24.12.2026, adb exec-out cat /proc/mounts) — эта прошивка монтирует её как
-        // /mnt/media_rw/udisk (vfat), с публичным симлинком /storage/udisk -> .../udisk.
-        // getExternalFilesDirs()/StorageManager её не находят вообще (подтверждено —
-        // StorageManager.getStorageVolumes() видит только /storage/emulated/0, см.
-        // docs/CAR-FINDINGS.md, раздел L), хотя сторонние файловые менеджеры (CX Explorer,
-        // Google Files) её видят — значит доступ на уровне ФС для обычных приложений открыт
-        // (WRITE/READ_EXTERNAL_STORAGE + requestLegacyExternalStorage у нас уже есть), просто
-        // нужно знать конкретный путь и проверять его вручную, как делают эти менеджеры.
-        // "udisk"/"udisk1"/"udisk2" — то же шаблонное имя, что и в декомпилированном заводском
-        // FileScanner.java (для нескольких накопителей, если их когда-то подключат больше
-        // одного). canRead(), а не только exists() — на этой прошивке есть пути, которые
-        // exists()==true, но реально нечитаемы без root (см. /mnt/media_rw/udisk_dvr).
+        // Прямой путь к USB-флешке через java.io.File — на этой магнитоле подтверждено НЕ
+        // работает (exists()==false из процесса приложения даже на /mnt/media_rw/udisk, тест
+        // 24.12.2026), но оставлен как попытка на случай другой прошивки/устройства, где
+        // ограничения мягче. Реальный путь для этой магнитолы — SAF, см. методы выше.
         String[] knownUsbMounts = {
                 "/storage/udisk", "/storage/udisk1", "/storage/udisk2",
                 "/mnt/media_rw/udisk", "/mnt/media_rw/udisk1", "/mnt/media_rw/udisk2",
@@ -377,21 +450,7 @@ public class FolderPickerActivity extends Activity {
             File primary = Environment.getExternalStorageDirectory();
             if (primary != null) roots.add(primary);
         }
-
-        // ВРЕМЕННО для теста редизайна 24.12.2026 (по просьбе Ceyhun — увидеть сетку из двух
-        // карточек без физически подключённой флешки). Не настоящий съёмный накопитель, просто
-        // записываемая папка внутри песочницы приложения. Убрать перед финальной сборкой для
-        // магнитолы (или когда реальная флешка будет под рукой для настоящего теста).
-        if (DEBUG_EMULATE_SECOND_ROOT) {
-            File fake = getExternalCacheDir();
-            if (fake != null) {
-                fake = new File(fake, "fake_flash_drive_test");
-                if (fake.exists() || fake.mkdirs()) roots.add(fake);
-            }
-        }
     }
-
-    private static final boolean DEBUG_EMULATE_SECOND_ROOT = false;
 
     /** ".../<корень_тома>/Android/data/<package>/files" -> "<корень_тома>" (4 уровня вверх). */
     private static File volumeRootFromAppFilesDir(File filesDir) {
@@ -406,15 +465,17 @@ public class FolderPickerActivity extends Activity {
     }
 
     /** Короткое название корня для карточки/крошки — тот же термин, что уже утверждён
-     * рецензентом внутри длинной строки списка (просто без эмодзи, двоеточия и пути). */
+     * рецензентом внутри длинной строки списка (просто без эмодзи, двоеточия и пути).
+     * r == null используется для корня SAF-дерева флешки (там нет File). */
     private String rootShortLabel(File r) {
-        return isPrimaryRoot(r)
+        return (r != null && isPrimaryRoot(r))
                 ? T.t("Внутр. память", "Daxili yaddaş", "Internal storage")
                 : T.t("Флешка", "Xarici yaddaş", "Flash drive");
     }
 
     private void showRootList() {
         atRootList = true;
+        docMode = false;
         current = null;
         setHereButtonEnabled(false);
         breadcrumbScroll.setVisibility(View.GONE);
@@ -452,6 +513,67 @@ public class FolderPickerActivity extends Activity {
             }
             rootsColumn.addView(rowLayout, rowLp);
         }
+
+        if (hasRemovableVolume()) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            if (!roots.isEmpty()) rowLp.topMargin = gap;
+            row.addView(buildUsbSafCard(), new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            rootsColumn.addView(row, rowLp);
+        }
+    }
+
+    /** Карточка флешки для SAF-ветки: если доступ уже дан — открывает её содержимое; если нет —
+     *  один тап показывает системный диалог "Allow" (см. requestSafAccessToRemovableVolume). */
+    private View buildUsbSafCard() {
+        final boolean granted = usbTreeUri != null;
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        int pad = dp(14);
+        card.setPadding(pad, pad, pad, pad);
+        card.setBackground(UiStyle.volumetricDrawable(UiStyle.STORAGE_CARD_COLOR, dp(14), dp(1)));
+        if (Build.VERSION.SDK_INT >= 21) card.setElevation(dp(4));
+        card.setClickable(true);
+        card.setFocusable(true);
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (granted) enterDocRoot();
+                else requestSafAccessToRemovableVolume();
+            }
+        });
+
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(R.drawable.ic_storage_usb);
+        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(28));
+        iconLp.gravity = Gravity.CENTER_HORIZONTAL;
+        card.addView(icon, iconLp);
+
+        TextView label = new TextView(this);
+        label.setText(rootShortLabel(null));
+        label.setTextColor(Color.WHITE);
+        label.setTypeface(label.getTypeface(), android.graphics.Typeface.BOLD);
+        label.setTextSize(14);
+        label.setGravity(Gravity.CENTER);
+        label.setPadding(0, dp(4), 0, 0);
+        card.addView(label);
+
+        TextView sub = new TextView(this);
+        sub.setText(granted
+                ? T.t("USB", "USB", "USB")
+                : T.t("Нажмите для доступа", "Giriş üçün toxunun", "Tap for access"));
+        sub.setTextColor(Color.argb(220, 255, 255, 255));
+        sub.setTextSize(11);
+        sub.setGravity(Gravity.CENTER);
+        card.addView(sub);
+
+        return card;
     }
 
     private View buildRootCard(final File r) {
@@ -500,6 +622,7 @@ public class FolderPickerActivity extends Activity {
 
     private void showDir(File dir) {
         atRootList = false;
+        docMode = false;
         current = dir;
         setHereButtonEnabled(true);
         rootsScroll.setVisibility(View.GONE);
@@ -584,6 +707,25 @@ public class FolderPickerActivity extends Activity {
     }
 
     private void onEntryClicked(int position) {
+        if (docMode) {
+            if (position == 0) {
+                if (docStack.size() <= 1) {
+                    docMode = false;
+                    showRootList();
+                } else {
+                    docStack.remove(docStack.size() - 1);
+                    docNameStack.remove(docNameStack.size() - 1);
+                    showDocDir();
+                }
+                return;
+            }
+            DocEntry kid = shownDocDirs.get(position - 1);
+            docStack.add(kid.uri);
+            docNameStack.add(kid.name);
+            showDocDir();
+            return;
+        }
+
         if (position == 0) {
             // ".." — назад: если текущая папка сама является одним из корней, уходим к списку корней
             if (roots.contains(current)) {
@@ -599,16 +741,18 @@ public class FolderPickerActivity extends Activity {
         showDir(kid);
     }
 
-    /** Строка списка: иконка + имя + шеврон (кроме ".." — там без шеврона). */
+    /** Строка списка: иконка + имя + шеврон (кроме ".." — там без шеврона). Работает как для
+     *  File-режима (shownDirs), так и для SAF-режима (shownDocDirs), в зависимости от docMode. */
     private class DirRowAdapter extends BaseAdapter {
         @Override
         public int getCount() {
-            return shownDirs.size() + 1;
+            return (docMode ? shownDocDirs.size() : shownDirs.size()) + 1;
         }
 
         @Override
         public Object getItem(int position) {
-            return position == 0 ? null : shownDirs.get(position - 1);
+            if (position == 0) return null;
+            return docMode ? shownDocDirs.get(position - 1) : shownDirs.get(position - 1);
         }
 
         @Override
@@ -639,9 +783,11 @@ public class FolderPickerActivity extends Activity {
 
             boolean isBack = position == 0;
             icon.setText(isBack ? "\u2B06\uFE0F" : "\uD83D\uDCC1");
+            String entryName = isBack ? null
+                    : (docMode ? shownDocDirs.get(position - 1).name : shownDirs.get(position - 1).getName());
             name.setText(isBack
                     ? T.t(".. (назад)", ".. (geriyə)", ".. (back)")
-                    : shownDirs.get(position - 1).getName());
+                    : entryName);
 
             row.addView(icon);
             row.addView(name, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));

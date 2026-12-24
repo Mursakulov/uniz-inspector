@@ -350,6 +350,42 @@ final class DvrClient {
     }
 
     /**
+     * То же, что {@link #download}, но пишет в произвольный OutputStream вместо java.io.File —
+     * для сохранения на USB-флешку через SAF (ContentResolver.openOutputStream на content:// URI,
+     * см. MainActivity.downloadSelectedToDoc), где готового File-назначения нет. Переиспользует
+     * тот же туннель, что и {@link #openStream}, вместо дублирования сокет-логики.
+     */
+    static void downloadToStream(FileInfo file, OutputStream out, Progress progress) throws IOException {
+        if (file.filePath == null || file.filePath.isEmpty()) throw new IOException("у файла нет filePath");
+        RemoteStream rs = openStream(file.filePath);
+        try {
+            byte[] buf = new byte[65536];
+            long written = 0;
+            long contentLength = rs.contentLength;
+            if (contentLength >= 0) {
+                long remaining = contentLength;
+                while (remaining > 0) {
+                    int n = rs.in.read(buf, 0, (int) Math.min(buf.length, remaining));
+                    if (n == -1) break;
+                    out.write(buf, 0, n);
+                    written += n;
+                    remaining -= n;
+                    if (progress != null) progress.onProgress(written, contentLength);
+                }
+            } else {
+                int n;
+                while ((n = rs.in.read(buf)) != -1) {
+                    out.write(buf, 0, n);
+                    written += n;
+                    if (progress != null) progress.onProgress(written, -1);
+                }
+            }
+        } finally {
+            rs.close();
+        }
+    }
+
+    /**
      * Открытое соединение с регистратором, из которого можно читать тело файла напрямую —
      * для "Отправить на телефон" без промежуточного сохранения на магнитоле (чистый туннель
      * регистратор → магнитола → телефон). Вызывающий код обязан вызвать {@link #close()} после
