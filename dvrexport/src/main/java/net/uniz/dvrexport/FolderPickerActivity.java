@@ -1,12 +1,14 @@
 package net.uniz.dvrexport;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Process;
 import android.os.storage.StorageManager;
 import android.os.storage.StorageVolume;
 import android.view.Gravity;
@@ -23,7 +25,9 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileReader;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -158,6 +162,10 @@ public class FolderPickerActivity extends Activity {
 
         buildRoots();
         showRootList();
+        showDiagnostics(); // ВРЕМЕННО (24.12.2026): живой тест доступа к флешке из нашего
+        // процесса — группы CX Explorer (3003/9997/20046/50046, без media_rw=1023) из adb
+        // не объясняют, почему он видит флешку, а мы нет; смотрим то же самое у себя.
+        // Убрать этот вызов, когда разберёмся с флешкой.
 
         listView.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             @Override
@@ -190,6 +198,67 @@ public class FolderPickerActivity extends Activity {
      * корень тома. Старый путь через StorageManager/StorageVolume оставлен как дополнительная
      * попытка (вдруг добавит том, которого нет в getExternalFilesDirs на какой-то прошивке).
      */
+
+    /**
+     * ВРЕМЕННО (24.12.2026): диалог с реальным результатом доступа к флешке из ПРОЦЕССА
+     * НАШЕГО приложения — группы процесса (adb shell даёт группы adb, не наши) и
+     * exists/isDirectory/canRead/list() по каждому известному пути. Декомпиляция CX
+     * Explorer показала его реальные группы в рантайме (3003/9997/20046/50046, без
+     * media_rw=1023) — то есть обычные группы доступа к хранилищу по UID приложения, не
+     * что-то специальное. Значит гипотеза про GID-стену неверна, и единственный способ
+     * узнать правду — посмотреть то же самое у себя, а не гадать дальше.
+     */
+    private void showDiagnostics() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("PID=").append(Process.myPid())
+                .append("  UID=").append(Process.myUid()).append('\n');
+        try {
+            BufferedReader br = new BufferedReader(new FileReader("/proc/self/status"));
+            String line;
+            while ((line = br.readLine()) != null) {
+                if (line.startsWith("Groups:")) {
+                    sb.append(line.trim()).append('\n');
+                    break;
+                }
+            }
+            br.close();
+        } catch (Throwable t) {
+            sb.append("Groups: <ошибка: ").append(t).append(">\n");
+        }
+        sb.append('\n');
+
+        String[] probe = {
+                "/storage/udisk", "/storage/udisk1", "/storage/udisk2",
+                "/mnt/media_rw/udisk", "/mnt/media_rw/udisk1", "/mnt/media_rw/udisk2",
+        };
+        for (String p : probe) {
+            File f = new File(p);
+            boolean ex = f.exists();
+            boolean dir = ex && f.isDirectory();
+            boolean canRead = ex && f.canRead();
+            String[] list = canRead ? f.list() : null;
+            sb.append(p).append('\n')
+                    .append("  exists=").append(ex)
+                    .append(" dir=").append(dir)
+                    .append(" canRead=").append(canRead)
+                    .append(" list=").append(list == null ? "null" : (list.length + " шт."))
+                    .append('\n');
+        }
+
+        TextView tv = new TextView(this);
+        tv.setText(sb.toString());
+        tv.setTextIsSelectable(true);
+        tv.setTextSize(12);
+        int pad = dp(16);
+        tv.setPadding(pad, pad, pad, pad);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Диагностика флешки (временно)")
+                .setView(tv)
+                .setPositiveButton("OK", null)
+                .show();
+    }
+
     private void buildRoots() {
         roots.clear();
         Set<String> seen = new HashSet<>();
