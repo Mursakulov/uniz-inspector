@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Иконка "флешка" — классический трезубец USB (рецензент, usb-standard, согласован
+     с Ceyhun 24.12.2026). Контур конвертирован из присланного SVG (viewBox 64x64) в
+     path-данные VectorDrawable; геометрия 1:1, circle/rect заменены на path-эквиваленты. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <path
+        android:pathData="M32,54 V9 M32,9 L25,18 M32,9 L39,18 M32,39 L17,29 Q14,27 14,23 V20 M32,33 L48,22 V18"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000"/>
+    <path
+        android:pathData="M10,16 A4,4 0 1,0 18,16 A4,4 0 1,0 10,16 Z M44,10 H52 V18 H44 Z M27,57 A5,5 0 1,0 37,57 A5,5 0 1,0 27,57 Z"
+        android:fillColor="#FFFFFF"/>
+</vector>

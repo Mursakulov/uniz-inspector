@@ -16,6 +16,7 @@ import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ScrollView;
@@ -320,11 +321,12 @@ public class FolderPickerActivity extends Activity {
             }
         });
 
-        TextView icon = new TextView(this);
-        icon.setText(isPrimaryRoot(r) ? "\uD83D\uDCF1" : "\uD83D\uDCBE");
-        icon.setTextSize(26);
-        icon.setGravity(Gravity.CENTER);
-        card.addView(icon);
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(isPrimaryRoot(r) ? R.drawable.ic_storage_internal : R.drawable.ic_storage_usb);
+        int iconSize = dp(28);
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(iconSize, iconSize);
+        iconLp.gravity = Gravity.CENTER_HORIZONTAL;
+        card.addView(icon, iconLp);
 
         TextView label = new TextView(this);
         label.setText(rootShortLabel(r));
