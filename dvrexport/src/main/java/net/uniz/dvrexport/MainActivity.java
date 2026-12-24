@@ -175,7 +175,15 @@ public class MainActivity extends Activity {
         langBtn.setTextSize(12);
         langBtn.setTextColor(Color.WHITE);
         langBtn.setBackground(volumetricButtonDrawable(UiStyle.STORAGE_CARD_COLOR));
-        if (Build.VERSION.SDK_INT >= 21) langBtn.setElevation(dp(4));
+        // Вспомогательная кнопка, не должна весить как настоящие кнопки папок ниже: убираем
+        // навязанные темой Button minWidth/minHeight (~88dp/48dp) и тесним паддинги — раньше из-за
+        // этого "AZ" была почти такой же крупной, как "Adi videolar". Обсуждение 24.12.2026.
+        langBtn.setMinWidth(0);
+        langBtn.setMinimumWidth(0);
+        langBtn.setMinHeight(0);
+        langBtn.setMinimumHeight(0);
+        langBtn.setPadding(dp(10), dp(4), dp(10), dp(4));
+        if (Build.VERSION.SDK_INT >= 21) langBtn.setElevation(dp(2));
         langBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -184,7 +192,13 @@ public class MainActivity extends Activity {
             }
         });
         langRow.addView(langBtn);
-        leftCol.addView(langRow);
+        // MATCH_PARENT — без этого Gravity.END на langRow не имел эффекта (строка сжималась по
+        // содержимому и реального выравнивания по правому краю не было). Плюс отступ снизу —
+        // "воздух" перед первой настоящей кнопкой папки.
+        LinearLayout.LayoutParams langRowLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        langRowLp.bottomMargin = dp(16);
+        leftCol.addView(langRow, langRowLp);
 
         if (BuildConfig.ENABLE_SERVER_SWITCH) {
             LinearLayout devRow = new LinearLayout(this);
