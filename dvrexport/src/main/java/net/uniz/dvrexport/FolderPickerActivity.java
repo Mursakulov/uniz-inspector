@@ -31,6 +31,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
+import java.io.FileWriter;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -539,6 +541,7 @@ public class FolderPickerActivity extends Activity {
      *  один тап показывает системный диалог "Allow" (см. requestSafAccessToRemovableVolume). */
     private View buildUsbSafCard() {
         final boolean granted = usbTreeUri != null;
+        debugFile("buildUsbSafCard() вызван, granted=" + granted + " usbTreeUri=" + usbTreeUri);
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -592,6 +595,18 @@ public class FolderPickerActivity extends Activity {
 
     private static final String TAG_USB_FREE = "UniZ.UsbFree";
 
+    /** На этой прошивке Log.d стороннего приложения иногда не долетает до logcat (нестабильно) —
+     *  дублируем диагностику usbFreeBytes() простой записью в текстовый файл на карте, который
+     *  читается через adb без logcat (24.12.2026). */
+    private void debugFile(String line) {
+        try {
+            FileWriter w = new FileWriter(new File("/sdcard/uniz_usbfree_debug.txt"), true);
+            w.write(new java.util.Date() + " " + line + "\n");
+            w.close();
+        } catch (IOException ignore) {
+        }
+    }
+
     /**
      * Реальное свободное место на SAF-дереве флешки (п.2 бэклога, 24.12.2026).
      *
@@ -610,12 +625,15 @@ public class FolderPickerActivity extends Activity {
      * Android 8.0 (API 26) — на магнитоле Android 9, подходит.
      */
     private long usbFreeBytes() {
+        debugFile("usbFreeBytes() вызван, usbTreeUri=" + usbTreeUri);
         if (usbTreeUri == null) {
             Log.d(TAG_USB_FREE, "usbTreeUri == null");
+            debugFile("usbTreeUri == null");
             return -1;
         }
         if (Build.VERSION.SDK_INT < 26) {
             Log.d(TAG_USB_FREE, "SDK " + Build.VERSION.SDK_INT + " < 26, StorageStatsManager недоступен");
+            debugFile("SDK " + Build.VERSION.SDK_INT + " < 26, StorageStatsManager недоступен");
             return -1;
         }
         try {
@@ -623,6 +641,7 @@ public class FolderPickerActivity extends Activity {
             StorageVolume volume = sm.getStorageVolume(usbTreeUri);
             if (volume == null) {
                 Log.d(TAG_USB_FREE, "getStorageVolume(" + usbTreeUri + ") вернул null");
+                debugFile("getStorageVolume(" + usbTreeUri + ") вернул null");
                 return -1;
             }
             String uuidStr = volume.getUuid(); // null для основной/эмулированной памяти
@@ -630,9 +649,11 @@ public class FolderPickerActivity extends Activity {
             StorageStatsManager ssm = (StorageStatsManager) getSystemService(Context.STORAGE_STATS_SERVICE);
             long free = ssm.getFreeBytes(uuid);
             Log.d(TAG_USB_FREE, "volume=" + volume + " uuid=" + uuid + " free=" + free);
+            debugFile("volume=" + volume + " uuid=" + uuid + " free=" + free);
             return free;
         } catch (Throwable t) {
             Log.d(TAG_USB_FREE, "исключение: " + t, t);
+            debugFile("исключение: " + t);
         }
         return -1;
     }
