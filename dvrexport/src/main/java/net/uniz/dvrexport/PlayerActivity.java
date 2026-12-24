@@ -5,6 +5,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.RectF;
 import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Bundle;
@@ -168,8 +169,10 @@ public class PlayerActivity extends Activity {
         // Ceyhun (24.12.2026) кнопка теперь прямоугольная, а не квадратная — иконка (всегда
         // квадратная сама по себе, см. PlayPauseDrawable) при этом остаётся строго по центру
         // прямоугольника, т.к. центрирует её сам ImageView через ScaleType.CENTER.
-        int playBtnWidth = dp(72);
-        int playBtnHeight = dp(48);
+        // Чуть уменьшено (24.12.2026, по просьбе Ceyhun — было 72x48, "кнопка получилась
+        // немножко большая").
+        int playBtnWidth = dp(60);
+        int playBtnHeight = dp(40);
         controlsBar.addView(playPauseBtn, new LinearLayout.LayoutParams(playBtnWidth, playBtnHeight));
 
         seekBar = new SeekBar(this);
@@ -367,17 +370,19 @@ public class PlayerActivity extends Activity {
      *  промежуточных размеров/матриц/bounds, которым можно было бы не доверять. */
     private static final class PlayPauseButton extends View {
         private boolean playing = true;
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint iconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF bgRect = new RectF();
 
         PlayPauseButton(android.content.Context ctx) {
             super(ctx);
-            // НАЙДЕНА РЕАЛЬНАЯ ПРИЧИНА (24.12.2026): фигура рисовалась чёрным (Color.BLACK) поверх
-            // controlsBar (полупрозрачный чёрный, argb(170,0,0,0)) на чёрном фоне экрана плеера
-            // (root.setBackgroundColor(Color.BLACK)) — чёрное на чёрном просто невидимо, на любом
-            // устройстве и при любой реализации (Button/ImageButton/View — не важно, цвет был
-            // чёрным во всех трёх). Никакой экзотики прошивки тут не было, это была ошибка цвета.
-            paint.setColor(Color.WHITE);
-            paint.setStyle(Paint.Style.FILL);
+            // Серый прямоугольный фон, чёрная фигура сверху, строго по центру (24.12.2026, по
+            // просьбе Ceyhun — раньше был просто белый значок без подложки на чёрном фоне плеера:
+            // "мы договаривались, что на прямоугольном сером фоне будут чёрные кнопки").
+            bgPaint.setColor(Color.rgb(210, 210, 210));
+            bgPaint.setStyle(Paint.Style.FILL);
+            iconPaint.setColor(Color.BLACK);
+            iconPaint.setStyle(Paint.Style.FILL);
         }
 
         void setPlaying(boolean playing) {
@@ -392,30 +397,37 @@ public class PlayerActivity extends Activity {
             float h = getHeight();
             float cx = w / 2f;
             float cy = h / 2f;
-            // Размер фигуры — доля от меньшей стороны кнопки, чтобы она не "разъезжалась" при
-            // прямоугольной (не квадратной) форме кнопки.
-            float unit = Math.min(w, h);
+
+            bgRect.set(0, 0, w, h);
+            float corner = Math.min(w, h) * 0.18f;
+            canvas.drawRoundRect(bgRect, corner, corner, bgPaint);
+
+            // Фигуру вписываем в прямоугольник по ОБЕИМ осям отдельно (не только по меньшей
+            // стороне, как раньше) — иначе при широкой прямоугольной кнопке внутри серого фона
+            // визуально рисуется "квадрат" с пустым местом по бокам (жалоба Ceyhun 24.12.2026).
+            // Запас по воздуху от края фона — 24% по ширине и 20% по высоте.
+            float contentW = w * 0.52f;
+            float contentH = h * 0.6f;
             if (playing) {
-                float barW = unit * 0.22f;
-                float gap = unit * 0.16f;
-                float top = cy - unit * 0.38f;
-                float bottom = cy + unit * 0.38f;
+                float barW = contentW * 0.34f;
+                float gap = contentW * 0.26f;
+                float top = cy - contentH / 2f;
+                float bottom = cy + contentH / 2f;
                 float left1 = cx - gap / 2f - barW;
                 float left2 = cx + gap / 2f;
-                canvas.drawRect(left1, top, left1 + barW, bottom, paint);
-                canvas.drawRect(left2, top, left2 + barW, bottom, paint);
+                canvas.drawRect(left1, top, left1 + barW, bottom, iconPaint);
+                canvas.drawRect(left2, top, left2 + barW, bottom, iconPaint);
             } else {
-                float half = unit * 0.32f;
-                float top = cy - unit * 0.34f;
-                float bottom = cy + unit * 0.34f;
-                float left = cx - half;
-                float right = cx + half;
+                float left = cx - contentW / 2f;
+                float right = cx + contentW / 2f;
+                float top = cy - contentH / 2f;
+                float bottom = cy + contentH / 2f;
                 Path path = new Path();
                 path.moveTo(left, top);
                 path.lineTo(left, bottom);
                 path.lineTo(right, cy);
                 path.close();
-                canvas.drawPath(path, paint);
+                canvas.drawPath(path, iconPaint);
             }
         }
     }
