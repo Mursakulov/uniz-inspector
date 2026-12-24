@@ -161,8 +161,11 @@ public class PlayerActivity extends Activity {
                 showControls();
             }
         });
-        controlsBar.addView(playPauseBtn, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        // Фиксированный размер кнопки (а не WRAP_CONTENT) — без него после обнуления
+        // padding/minWidth/minHeight в setPlayPauseIcon() кнопка схлопывалась почти до размера
+        // одной иконки и выглядела "микроскопической" (жалоба 24.12.2026).
+        int playBtnSize = dp(48);
+        controlsBar.addView(playPauseBtn, new LinearLayout.LayoutParams(playBtnSize, playBtnSize));
 
         seekBar = new SeekBar(this);
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -339,20 +342,18 @@ public class PlayerActivity extends Activity {
      * на свою отрисовку треугольника/прямоугольников через Canvas — рисуется заново под каждый
      * конкретный размер, поэтому не бывает размытости от масштабирования, и центрируется явным
      * геометрическим расчётом (центроид треугольника и середина между двумя барами паузы
-     * совмещены буквально с центром квадрата). Плюс обнулены padding/minWidth/minHeight/
-     * drawablePadding самой кнопки — иначе родной Android-стиль кнопки резервирует место под
-     * (пустой) текст рядом с иконкой и визуально сдвигает её от центра кнопки влево.
+     * совмещены буквально с центром квадрата). Плюс обнулены padding/drawablePadding самой
+     * кнопки — иначе родной Android-стиль кнопки резервирует место под (пустой) текст рядом с
+     * иконкой и визуально сдвигает её от центра кнопки влево. Сама кнопка теперь фиксированного
+     * размера 48dp (см. addView выше) — раньше была WRAP_CONTENT и после обнуления padding/min*
+     * схлопывалась почти до размера одной иконки ("микроскопическая" кнопка, жалоба 24.12.2026).
      */
     private void setPlayPauseIcon(boolean playing) {
-        int size = (int) (28 * getResources().getDisplayMetrics().density);
+        int size = (int) (30 * getResources().getDisplayMetrics().density);
         Drawable icon = new PlayPauseDrawable(playing, Color.BLACK);
         icon.setBounds(0, 0, size, size);
         playPauseBtn.setText("");
         playPauseBtn.setPadding(0, 0, 0, 0);
-        playPauseBtn.setMinWidth(0);
-        playPauseBtn.setMinHeight(0);
-        playPauseBtn.setMinimumWidth(0);
-        playPauseBtn.setMinimumHeight(0);
         playPauseBtn.setCompoundDrawablePadding(0);
         playPauseBtn.setCompoundDrawables(icon, null, null, null);
         playPauseBtn.setGravity(Gravity.CENTER);
