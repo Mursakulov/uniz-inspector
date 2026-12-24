@@ -67,7 +67,7 @@ public class PhotoViewActivity extends Activity {
 
         title = new TextView(this);
         title.setTextColor(Color.WHITE);
-        title.setTextSize(13);
+        title.setTextSize(16);
         root.addView(title);
 
         FrameLayout holder = new FrameLayout(this);

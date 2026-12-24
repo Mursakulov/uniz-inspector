@@ -206,6 +206,16 @@ final class SendToPhoneServer {
         return t != null && t.equals(token);
     }
 
+    /**
+     * Было: просто список ссылок, по одной на файл — приходилось тапать по каждой отдельно
+     * (жалоба Ceyhun 24.12.2026, п.4 бэклога: "нет возможности выбрать сразу несколько"). Теперь:
+     * чекбокс у каждого файла (отмечен по умолчанию), "Выбрать все"/"Снять выбор" и кнопка
+     * "Скачать всё" внизу — запускает скачивание всех отмеченных файлов по очереди (через
+     * невидимую ссылку с .click(), с небольшой задержкой между файлами, чтобы браузер телефона не
+     * терял часть запросов при залповом вызове). Сервер при этом не меняется — те же GET /get
+     * запросы, что и раньше при одиночных тапах, так что прогресс на магнитоле
+     * (listener.onFileSent на каждый /get) продолжает расти точно так же.
+     */
     private String indexHtml() {
         List<DvrClient.FileInfo> list = new ArrayList<>(files);
         StringBuilder sb = new StringBuilder();
@@ -223,7 +233,22 @@ final class SendToPhoneServer {
                     return a.fileName.compareToIgnoreCase(b.fileName);
                 }
             });
-            sb.append("<ul style=\"list-style:none;padding:0\">");
+
+            String selectAllLabel = escapeHtml(T.t("Выбрать все", "Hamısını seç", "Select all"));
+            String deselectAllLabel = escapeHtml(T.t("Снять выбор", "Seçimi ləğv et", "Deselect all"));
+            String downloadAllLabel = escapeHtml(T.t("\u2b07\ufe0f Скачать всё", "\u2b07\ufe0f Hamısını yüklə",
+                    "\u2b07\ufe0f Download all"));
+
+            sb.append("<div style=\"display:flex;gap:8px;margin:0 0 12px 0\">")
+                    .append("<button type=\"button\" onclick=\"setAll(true)\" ")
+                    .append("style=\"flex:1;padding:10px;border:none;border-radius:8px;background:#e0e0e6\">")
+                    .append(selectAllLabel).append("</button>")
+                    .append("<button type=\"button\" onclick=\"setAll(false)\" ")
+                    .append("style=\"flex:1;padding:10px;border:none;border-radius:8px;background:#e0e0e6\">")
+                    .append(deselectAllLabel).append("</button>")
+                    .append("</div>");
+
+            sb.append("<ul style=\"list-style:none;padding:0\" id=\"fileList\">");
             for (DvrClient.FileInfo f : list) {
                 String enc;
                 try {
@@ -231,14 +256,42 @@ final class SendToPhoneServer {
                 } catch (Exception e) {
                     enc = f.fileName;
                 }
-                sb.append("<li style=\"margin:10px 0;padding:10px;background:#f2f2f5;border-radius:8px\">")
-                        .append("<a style=\"text-decoration:none;color:#2170d4;font-weight:bold\" href=\"/get?k=")
-                        .append(token).append("&n=").append(enc).append("\" download=\"")
-                        .append(escapeHtml(f.fileName)).append("\">\u2b07\ufe0f ").append(escapeHtml(f.fileName))
-                        .append("</a><br><span style=\"color:#777;font-size:13px\">")
-                        .append(humanSize(f.fileSize)).append("</span></li>");
+                sb.append("<li style=\"margin:10px 0;padding:10px;background:#f2f2f5;border-radius:8px;")
+                        .append("display:flex;align-items:center;gap:10px\">")
+                        .append("<input type=\"checkbox\" class=\"filechk\" checked ")
+                        .append("data-href=\"/get?k=").append(token).append("&n=").append(enc)
+                        .append("\" data-name=\"").append(escapeHtml(f.fileName))
+                        .append("\" style=\"width:22px;height:22px;flex:none\">")
+                        .append("<span style=\"flex:1;min-width:0\">")
+                        .append("<span style=\"font-weight:bold;word-break:break-all\">")
+                        .append(escapeHtml(f.fileName)).append("</span><br>")
+                        .append("<span style=\"color:#777;font-size:13px\">")
+                        .append(humanSize(f.fileSize)).append("</span></span></li>");
             }
             sb.append("</ul>");
+
+            sb.append("<button type=\"button\" onclick=\"downloadAll()\" ")
+                    .append("style=\"width:100%;padding:14px;border:none;border-radius:10px;")
+                    .append("background:#2170d4;color:#fff;font-weight:bold;font-size:16px\">")
+                    .append(downloadAllLabel).append("</button>");
+
+            // Невидимая ссылка-триггер + поочерёдный обход отмеченных чекбоксов с задержкой между
+            // файлами — надёжнее, чем кликать сразу по всем (мобильные браузеры иногда "теряют"
+            // часть запросов при залповом вызове нескольких .click() подряд в одном кадре).
+            sb.append("<a id=\"dl\" style=\"display:none\"></a>")
+                    .append("<script>")
+                    .append("function setAll(v){var b=document.getElementsByClassName('filechk');")
+                    .append("for(var i=0;i<b.length;i++){b[i].checked=v;}}")
+                    .append("function downloadAll(){")
+                    .append("var boxes=document.getElementsByClassName('filechk');")
+                    .append("var queue=[];")
+                    .append("for(var i=0;i<boxes.length;i++){if(boxes[i].checked){queue.push(boxes[i].getAttribute('data-href'));}}")
+                    .append("var a=document.getElementById('dl');var idx=0;")
+                    .append("function next(){if(idx>=queue.length){return;}")
+                    .append("a.href=queue[idx];a.setAttribute('download','');a.click();idx++;")
+                    .append("setTimeout(next,400);}")
+                    .append("next();}")
+                    .append("</script>");
         }
         sb.append("</body></html>");
         return sb.toString();
@@ -282,12 +335,32 @@ final class SendToPhoneServer {
                     .append("Connection: close\r\n\r\n");
             out.write(head.toString().getBytes("ISO-8859-1"));
 
+            // Было: читали remote.in до EOF без привязки к size — если реальный поток с
+            // регистратора длиннее заявленного клиенту Content-Length (`size` может браться из
+            // JSON-списка файлов, а не из реального ответа на ЭТОТ /get, если remote.contentLength
+            // недоступен), телефон закрывает соединение, получив ровно size байт (для него файл
+            // уже полный), а наш следующий out.write() в уже закрытый сокет бросает IOException —
+            // listener.onFileSent() до него просто не доходит, хотя телефон файл принял полностью
+            // (баг из docs/DVREXPORT-UI-TODO.md, п.3: "отправлено 0 из N", даже когда все дошли).
+            // Теперь, когда size известен, копируем РОВНО size байт (как уже делает
+            // DvrClient.downloadGet для сохранения на магнитолу/флешку), а не до EOF источника.
             byte[] buf = new byte[65536];
-            int n;
             long written = 0;
-            while ((n = remote.in.read(buf)) != -1) {
-                out.write(buf, 0, n);
-                written += n;
+            if (size >= 0) {
+                long remaining = size;
+                while (remaining > 0) {
+                    int n = remote.in.read(buf, 0, (int) Math.min(buf.length, remaining));
+                    if (n == -1) break;
+                    out.write(buf, 0, n);
+                    written += n;
+                    remaining -= n;
+                }
+            } else {
+                int n;
+                while ((n = remote.in.read(buf)) != -1) {
+                    out.write(buf, 0, n);
+                    written += n;
+                }
             }
             out.flush();
             if (listener != null) listener.onFileSent(target.fileName, written);

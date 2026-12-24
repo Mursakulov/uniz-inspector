@@ -42,7 +42,7 @@ final class RectThumbView extends View {
         placeholderPaint.setColor(Color.rgb(210, 210, 210));
         timeBgPaint.setColor(Color.argb(150, 0, 0, 0));
         timePaint.setColor(Color.WHITE);
-        timePaint.setTextSize(density * 12);
+        timePaint.setTextSize(density * 15);
         timePaint.setTextAlign(Paint.Align.CENTER);
     }
 

@@ -120,7 +120,7 @@ public class PlayerActivity extends Activity {
 
         title = new TextView(this);
         title.setTextColor(Color.WHITE);
-        title.setTextSize(13);
+        title.setTextSize(16);
         root.addView(title, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -145,7 +145,7 @@ public class PlayerActivity extends Activity {
         controlsBar.setVisibility(View.GONE); // появится после onPrepared()
 
         playPauseBtn = new Button(this);
-        playPauseBtn.setText("⏸");
+        playPauseBtn.setText("⏸\uFE0E");
         playPauseBtn.setAllCaps(false);
         playPauseBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -184,7 +184,7 @@ public class PlayerActivity extends Activity {
 
         timeText = new TextView(this);
         timeText.setTextColor(Color.WHITE);
-        timeText.setTextSize(11);
+        timeText.setTextSize(13);
         timeText.setText("0:00 / 0:00");
         int ttPad = dp(6);
         timeText.setPadding(ttPad, 0, 0, 0);
@@ -242,7 +242,7 @@ public class PlayerActivity extends Activity {
             public void onPrepared(MediaPlayer mp) {
                 seekBar.setMax(video.getDuration());
                 video.start();
-                playPauseBtn.setText("⏸");
+                playPauseBtn.setText("⏸\uFE0E");
                 handler.removeCallbacks(progressTick);
                 handler.post(progressTick);
                 showControls();
@@ -251,7 +251,7 @@ public class PlayerActivity extends Activity {
         video.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
             @Override
             public void onCompletion(MediaPlayer mp) {
-                playPauseBtn.setText("▶");
+                playPauseBtn.setText("▶\uFE0E");
                 handler.removeCallbacks(hideControlsTask);
                 controlsBar.setVisibility(View.VISIBLE);
             }
@@ -307,10 +307,10 @@ public class PlayerActivity extends Activity {
     private void togglePlayPause() {
         if (safeIsPlaying()) {
             video.pause();
-            playPauseBtn.setText("▶");
+            playPauseBtn.setText("▶\uFE0E");
         } else {
             video.start();
-            playPauseBtn.setText("⏸");
+            playPauseBtn.setText("⏸\uFE0E");
         }
     }
 

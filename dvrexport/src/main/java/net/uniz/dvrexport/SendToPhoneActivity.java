@@ -104,7 +104,7 @@ public class SendToPhoneActivity extends Activity {
         page.addView(title, matchWrap());
 
         statusView = new TextView(this);
-        statusView.setTextSize(14);
+        statusView.setTextSize(16);
         statusView.setGravity(Gravity.CENTER_HORIZONTAL);
         statusView.setPadding(0, dp(8), 0, dp(12));
         page.addView(statusView, matchWrap());
@@ -114,7 +114,7 @@ public class SendToPhoneActivity extends Activity {
         page.addView(qrView, qrLp);
 
         urlView = new TextView(this);
-        urlView.setTextSize(13);
+        urlView.setTextSize(15);
         urlView.setTextColor(Color.DKGRAY);
         urlView.setGravity(Gravity.CENTER_HORIZONTAL);
         urlView.setPadding(0, dp(12), 0, dp(4));

@@ -104,7 +104,7 @@ public class MainActivity extends Activity {
     private final Set<DvrClient.FileInfo> selected = new HashSet<>();
     private final Map<DvrClient.FileInfo, SelectionDotView> dotByFile = new HashMap<>();
     private final Map<DvrClient.FileInfo, TextView> flashByFile = new HashMap<>();
-    private final ExecutorService thumbPool = Executors.newFixedThreadPool(2);
+    private ExecutorService thumbPool = Executors.newFixedThreadPool(2);
     private int columnCount = 4;
 
     // Размер плитки превью — ориентир, собранный 23.12 по фото заводского родного приложения
@@ -114,6 +114,13 @@ public class MainActivity extends Activity {
     private static final int THUMB_W_DP = 300;
     private static final int THUMB_H_DP = 225; // 300 * 3/4 — тот же 4:3, что у реального кадра
     private static final int TILE_GAP_DP = 12;
+
+    // Было 0.27f — расхождение с заводским (~20% по фото-сравнению 24.12.2026, см.
+    // docs/DVREXPORT-UI-TODO.md п.5) само по себе срезало columnCount с ожидаемых ~5 до 4.
+    private static final float LEFT_COL_WEIGHT = 0.20f;
+
+    /** Единый размер шрифта кнопок категорий — подобран в buildUi() под самую длинную строку. */
+    private int categoryFontSp = 14;
 
     /** Переживает пересоздание Activity при повороте экрана (см. onRetainNonConfigurationInstance). */
     private static final class RetainedState {
@@ -181,7 +188,7 @@ public class MainActivity extends Activity {
     private void buildUi() {
         int screenWidthDp = (int) (getResources().getDisplayMetrics().widthPixels
                 / getResources().getDisplayMetrics().density);
-        int contentWidthDp = (int) (screenWidthDp * 0.73f);
+        int contentWidthDp = (int) (screenWidthDp * (1f - LEFT_COL_WEIGHT));
         // Было: Math.max(3, Math.min(6, contentWidthDp / 170)) — результат деления насильно
         // зажимался в диапазон 3-6 колонок, что прямо противоречило цели (на узком экране могло
         // ужимать плитки мельче желаемого размера лишь бы набрать минимум 3, на широком — обрезать
@@ -189,6 +196,9 @@ public class MainActivity extends Activity {
         // плиток реально влезает по их целевому размеру, столько и показываем (минимум естественно
         // 1, а не 3; максимума нет вообще).
         columnCount = Math.max(1, contentWidthDp / (THUMB_W_DP + TILE_GAP_DP));
+
+        int leftColWidthDp = (int) (screenWidthDp * LEFT_COL_WEIGHT);
+        categoryFontSp = fitCategoryFontSp(leftColWidthDp);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.HORIZONTAL);
@@ -340,7 +350,7 @@ public class MainActivity extends Activity {
         authorLp.topMargin = dp(6);
         leftCol.addView(author, authorLp);
 
-        root.addView(leftCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.27f));
+        root.addView(leftCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, LEFT_COL_WEIGHT));
 
         // ---------------- правая колонка: статус + плитка миниатюр + "Сохранить выбранное" ----------------
         LinearLayout rightCol = new LinearLayout(this);
@@ -348,7 +358,7 @@ public class MainActivity extends Activity {
         rightCol.setPadding(dp(10), dp(10), dp(10), dp(10));
 
         status = new TextView(this);
-        status.setTextSize(13);
+        status.setTextSize(16);
         status.setText(T.t("Выберите категорию слева, чтобы получить список файлов.",
                 "Fayl siyahısını almaq üçün solda kateqoriya seçin.",
                 "Select a category on the left to view the file list."));
@@ -376,7 +386,7 @@ public class MainActivity extends Activity {
         selectionBar.addView(cancelX);
 
         selectionCountText = new TextView(this);
-        selectionCountText.setTextSize(14);
+        selectionCountText.setTextSize(17);
         selectionCountText.setTextColor(Color.DKGRAY);
         LinearLayout.LayoutParams countLp = new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
@@ -385,7 +395,7 @@ public class MainActivity extends Activity {
         Button saveSelectedBtn = new Button(this);
         saveSelectedBtn.setAllCaps(false);
         saveSelectedBtn.setText(T.t("Сохранить/отправить", "Yadda saxla/göndər", "Save/Send"));
-        saveSelectedBtn.setTextSize(12);
+        saveSelectedBtn.setTextSize(16);
         saveSelectedBtn.setTextColor(Color.WHITE);
         saveSelectedBtn.setPadding(dp(10), 0, dp(10), 0);
         saveSelectedBtn.setBackground(volumetricButtonDrawable(UiStyle.STORAGE_CARD_COLOR));
@@ -450,6 +460,21 @@ public class MainActivity extends Activity {
         thumbPool.shutdownNow();
     }
 
+    /**
+     * Найдена настоящая причина тормозов и "снова пустых плиток" при 2-3 нажатиях на смену языка
+     * (жалоба Ceyhun 24.12.2026): {@code thumbPool} был ОДНИМ пулом из 2 потоков на всю жизнь
+     * экрана, и каждая перестройка UI (смена языка, смена категории) заново ставила в него задачи
+     * загрузки превью для новых плиток — ничего не отменяя от предыдущих. Через 2-3 перестройки
+     * очередь из 2 потоков забивалась старыми задачами для уже невидимых плиток, и свежие задачи
+     * подолгу ждали своей очереди (визуально — пустые плитки и ощущение тормозов). Теперь перед
+     * каждым показом нового списка файлов (внутри showFiles(), общая точка для обоих путей) старый
+     * пул останавливается (shutdownNow — отменяет ещё не начатые задачи) и создаётся новый.
+     */
+    private void resetThumbPool() {
+        thumbPool.shutdownNow();
+        thumbPool = Executors.newFixedThreadPool(2);
+    }
+
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
@@ -480,12 +505,16 @@ public class MainActivity extends Activity {
         Button b = new Button(this);
         b.setText(text);
         b.setAllCaps(false);
-        // Было 16sp при высоте "по доле экрана" (weight=1f) — с более длинными переведёнными
-        // названиями текст обрезался. Теперь высота кнопки сама подстраивается под текст
-        // (WRAP_CONTENT, см. categoriesScroll ниже), а 14sp + небольшой внутренний отступ дают
-        // тексту место перенестись на 2-3 строки, не становясь нечитаемо мелким.
-        b.setTextSize(14);
-        b.setPadding(dp(10), dp(10), dp(10), dp(10));
+        // Было фиксированное 14sp при вертикальном отступе dp(10) сверху/снизу. По наблюдению
+        // Ceyhun (24.12.2026): по высоте в левой колонке много свободного места — кнопки можно
+        // сделать выше, используя эту высоту, и за счёт неё поднять шрифт. Единый размер шрифта
+        // для ВСЕХ кнопок категорий подобран один раз в buildUi() (fitCategoryFontSp()) под самую
+        // длинную строку ("Защищённые видео (удар/SOS)" на русском) так, чтобы она умещалась в
+        // одну строку по ширине кнопки с запасом — сюда просто подставляется готовое значение.
+        // Высота кнопки (через вертикальный padding) подстроена под этот же, уже увеличенный,
+        // шрифт — просторнее, чем было при 14sp/dp(10).
+        b.setTextSize(categoryFontSp);
+        b.setPadding(dp(14), dp(20), dp(14), dp(20));
         b.setTextColor(Color.WHITE);
         b.setTypeface(b.getTypeface(), android.graphics.Typeface.BOLD);
         b.setBackground(volumetricButtonDrawable(color));
@@ -496,9 +525,34 @@ public class MainActivity extends Activity {
         b.setOnClickListener(l);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(8);
+        lp.topMargin = dp(12);
         b.setLayoutParams(lp);
         return b;
+    }
+
+    /**
+     * Подбирает единый размер шрифта (в sp) для всех кнопок категорий слева: берёт САМУЮ длинную
+     * строку категории ("Защищённые видео (удар/SOS)" на русском — см.
+     * docs/DVREXPORT-UI-TODO.md, п.1/5/6) и находит максимальный размер, при котором она умещается
+     * в одну строку по реальной ширине кнопки (ширина левой колонки минус её паддинг минус паддинг
+     * самой кнопки), с небольшим запасом по бокам (90% доступной ширины — "немного воздуха",
+     * как просил Ceyhun), а не впритык. Перебор сверху вниз от 20sp до 10sp, первый подходящий —
+     * и есть ответ; если даже 10sp не влезает (экран совсем узкий), берём 10sp как пол.
+     */
+    private int fitCategoryFontSp(int leftColWidthDp) {
+        String longest = DvrClient.dirTypeName(DvrClient.DIR_EMERGENCY); // "Защищённые видео (удар/SOS)"
+        int leftColPadDp = 10 * 2; // leftCol.setPadding(dp(10)) слева/справа
+        int buttonPadDp = 14 * 2; // горизонтальный padding кнопки, см. выше
+        int availableWidthDp = leftColWidthDp - leftColPadDp - buttonPadDp;
+        float availableWidthPx = dp(availableWidthDp) * 0.9f; // запас по бокам ("воздух")
+        Paint measure = new Paint(Paint.ANTI_ALIAS_FLAG);
+        measure.setTypeface(android.graphics.Typeface.DEFAULT_BOLD); // кнопки жирные
+        float density = getResources().getDisplayMetrics().scaledDensity;
+        for (int sp = 20; sp >= 10; sp--) {
+            measure.setTextSize(sp * density);
+            if (measure.measureText(longest) <= availableWidthPx) return sp;
+        }
+        return 10;
     }
 
     /**
@@ -702,6 +756,7 @@ public class MainActivity extends Activity {
 
     private void showFiles(List<DvrClient.FileInfo> files, String errors, int totalReported) {
         contentColumn.removeAllViews();
+        resetThumbPool();
         lastFiles = files;
         lastErrors = errors;
         lastTotalReported = totalReported;
@@ -749,7 +804,7 @@ public class MainActivity extends Activity {
                 header.setText(f.createTime > 0
                         ? DATE_HEADER_FMT.format(new Date(f.createTime))
                         : T.t("Дата неизвестна", "Tarix naməlum", "Date unknown"));
-                header.setTextSize(15);
+                header.setTextSize(18);
                 header.setTypeface(null, android.graphics.Typeface.BOLD);
                 header.setTextColor(Color.rgb(60, 60, 60));
                 LinearLayout.LayoutParams headerLp = new LinearLayout.LayoutParams(
@@ -791,7 +846,7 @@ public class MainActivity extends Activity {
         TextView info = new TextView(this);
         info.setText(fmtSize(f.fileSize) + " \u00b7 "
                 + String.format(T.t("канал %1$d", "kanal %1$d", "channel %1$d"), f.channel));
-        info.setTextSize(10);
+        info.setTextSize(13);
         info.setTextColor(Color.DKGRAY);
         info.setGravity(Gravity.CENTER_HORIZONTAL);
         col.addView(info);
@@ -1108,26 +1163,70 @@ public class MainActivity extends Activity {
     // ---------------------------------------------------------------- "Сохранить": папка или телефон
 
     /** Диалог с двумя вариантами — свой мини-проводник по папкам, или "Отправить на телефон". */
+    /**
+     * Было: стандартный AlertDialog.setItems(...) — размер текста пунктов списка берётся из
+     * системной темы диалогов, мы его никак не стилизуем (жалоба Ceyhun 24.12.2026, п.6 бэклога:
+     * "диалог выбора тоже всё мелко"). Теперь — своя вёрстка (setView с двумя кнопками в том же
+     * стиле, что и кнопки категорий слева), размер текста полностью под нашим контролем.
+     */
     private void offerSaveChoice(final boolean single) {
-        new AlertDialog.Builder(this)
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(16);
+        box.setPadding(pad, pad, pad, pad);
+
+        Button folderBtn = dialogChoiceButton(
+                T.t("\uD83D\uDCC1 Выбрать папку", "\uD83D\uDCC1 Qovluq seç", "\uD83D\uDCC1 Choose folder"),
+                UiStyle.STORAGE_CARD_COLOR);
+        Button phoneBtn = dialogChoiceButton(
+                T.t("\uD83D\uDCF1 Отправить на телефон", "\uD83D\uDCF1 Telefona göndər",
+                        "\uD83D\uDCF1 Send to phone"),
+                Color.rgb(46, 160, 100));
+
+        box.addView(folderBtn);
+        LinearLayout.LayoutParams phoneLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        phoneLp.topMargin = dp(12);
+        box.addView(phoneBtn, phoneLp);
+
+        final AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(T.t("Сохранить/отправить", "Yadda saxla/göndər", "Save/Send"))
-                .setItems(new CharSequence[]{
-                                T.t("\uD83D\uDCC1 Выбрать папку", "\uD83D\uDCC1 Qovluq seç", "\uD83D\uDCC1 Choose folder"),
-                                T.t("\uD83D\uDCF1 Отправить на телефон", "\uD83D\uDCF1 Telefona göndər",
-                                        "\uD83D\uDCF1 Send to phone")},
-                        new DialogInterface.OnClickListener() {
-                            @Override
-                            public void onClick(DialogInterface dialog, int which) {
-                                if (which == 0) {
-                                    startActivityForResult(new Intent(MainActivity.this, FolderPickerActivity.class),
-                                            REQ_FOLDER_BATCH);
-                                } else {
-                                    sendSelectedToPhone();
-                                }
-                            }
-                        })
+                .setView(box)
                 .setNegativeButton(T.t("Отмена", "Ləğv et", "Cancel"), null)
-                .show();
+                .create();
+
+        folderBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dialog.dismiss();
+                startActivityForResult(new Intent(MainActivity.this, FolderPickerActivity.class),
+                        REQ_FOLDER_BATCH);
+            }
+        });
+        phoneBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dialog.dismiss();
+                sendSelectedToPhone();
+            }
+        });
+
+        dialog.show();
+    }
+
+    private Button dialogChoiceButton(String text, int color) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextSize(16);
+        b.setPadding(dp(14), dp(16), dp(14), dp(16));
+        b.setTextColor(Color.WHITE);
+        b.setTypeface(b.getTypeface(), android.graphics.Typeface.BOLD);
+        b.setBackground(volumetricButtonDrawable(color));
+        if (Build.VERSION.SDK_INT >= 21) b.setElevation(dp(4));
+        b.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        return b;
     }
 
     /**

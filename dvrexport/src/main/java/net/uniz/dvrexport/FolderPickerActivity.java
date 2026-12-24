@@ -113,7 +113,7 @@ public class FolderPickerActivity extends Activity {
         root.addView(breadcrumbScroll);
 
         pathLabel = new TextView(this);
-        pathLabel.setTextSize(13);
+        pathLabel.setTextSize(16);
         pathLabel.setTextColor(Color.DKGRAY);
         pathLabel.setPadding(0, dp(4), 0, dp(8));
         root.addView(pathLabel);
@@ -358,7 +358,7 @@ public class FolderPickerActivity extends Activity {
             final int idx = i;
             TextView seg = new TextView(this);
             seg.setText(docNameStack.get(i));
-            seg.setTextSize(12);
+            seg.setTextSize(14);
             boolean isLast = i == docNameStack.size() - 1;
             seg.setTextColor(isLast ? Color.DKGRAY : getResources().getColor(android.R.color.holo_blue_dark));
             seg.setPadding(dp(2), dp(2), dp(2), dp(2));
@@ -379,7 +379,7 @@ public class FolderPickerActivity extends Activity {
             if (!isLast) {
                 TextView sep = new TextView(this);
                 sep.setText(" \u203A ");
-                sep.setTextSize(12);
+                sep.setTextSize(14);
                 sep.setTextColor(Color.GRAY);
                 breadcrumbRow.addView(sep);
             }
@@ -559,21 +559,60 @@ public class FolderPickerActivity extends Activity {
         label.setText(rootShortLabel(null));
         label.setTextColor(Color.WHITE);
         label.setTypeface(label.getTypeface(), android.graphics.Typeface.BOLD);
-        label.setTextSize(14);
+        label.setTextSize(16);
         label.setGravity(Gravity.CENTER);
         label.setPadding(0, dp(4), 0, 0);
         card.addView(label);
 
         TextView sub = new TextView(this);
-        sub.setText(granted
-                ? T.t("USB", "USB", "USB")
-                : T.t("Нажмите для доступа", "Giriş üçün toxunun", "Tap for access"));
+        if (granted) {
+            long free = usbFreeBytes();
+            sub.setText(free >= 0
+                    ? String.format(T.t("%1$s свободно", "Boş yer: %1$s", "%1$s free"), fmtSize(free))
+                    : T.t("USB", "USB", "USB")); // не удалось узнать объём — заглушка как раньше
+        } else {
+            sub.setText(T.t("Нажмите для доступа", "Giriş üçün toxunun", "Tap for access"));
+        }
         sub.setTextColor(Color.argb(220, 255, 255, 255));
-        sub.setTextSize(11);
+        sub.setTextSize(13);
         sub.setGravity(Gravity.CENTER);
         card.addView(sub);
 
         return card;
+    }
+
+    /**
+     * Реальное свободное место на SAF-дереве флешки (п.2 бэклога, 24.12.2026) — раньше была
+     * заглушка "USB". DocumentsContract не даёт свободное место через document-URI напрямую,
+     * только через отдельный roots-запрос (`buildRootsUri`) по тому же authority; сопоставляем
+     * строку root-а с деревом по id — root id всегда является префиксом tree document id
+     * (например root "98F8-D065" и tree document id "98F8-D065:" — так возвращает
+     * ExternalStorageProvider). Если что-то пошло не так (другой провайдер, нет колонки и т.п.) —
+     * возвращаем -1, и карточка просто покажет заглушку "USB", как и раньше.
+     */
+    private long usbFreeBytes() {
+        if (usbTreeUri == null) return -1;
+        try {
+            Uri rootsUri = DocumentsContract.buildRootsUri(usbTreeUri.getAuthority());
+            String treeId = DocumentsContract.getTreeDocumentId(usbTreeUri);
+            Cursor c = getContentResolver().query(rootsUri, new String[]{
+                    DocumentsContract.Root.COLUMN_ROOT_ID,
+                    DocumentsContract.Root.COLUMN_AVAILABLE_BYTES,
+            }, null, null, null);
+            if (c == null) return -1;
+            try {
+                while (c.moveToNext()) {
+                    String rootId = c.getString(0);
+                    if (rootId != null && treeId.startsWith(rootId)) {
+                        return c.getLong(1);
+                    }
+                }
+            } finally {
+                c.close();
+            }
+        } catch (Throwable ignore) {
+        }
+        return -1;
     }
 
     private View buildRootCard(final File r) {
@@ -605,7 +644,7 @@ public class FolderPickerActivity extends Activity {
         label.setText(rootShortLabel(r));
         label.setTextColor(Color.WHITE);
         label.setTypeface(label.getTypeface(), android.graphics.Typeface.BOLD);
-        label.setTextSize(14);
+        label.setTextSize(16);
         label.setGravity(Gravity.CENTER);
         label.setPadding(0, dp(4), 0, 0);
         card.addView(label);
@@ -613,7 +652,7 @@ public class FolderPickerActivity extends Activity {
         TextView sub = new TextView(this);
         sub.setText(String.format(T.t("%1$s свободно", "Boş yer: %1$s", "%1$s free"), fmtSize(r.getFreeSpace())));
         sub.setTextColor(Color.argb(220, 255, 255, 255));
-        sub.setTextSize(11);
+        sub.setTextSize(13);
         sub.setGravity(Gravity.CENTER);
         card.addView(sub);
 
@@ -681,7 +720,7 @@ public class FolderPickerActivity extends Activity {
             boolean isRootSeg = owner != null && i == 0;
             TextView seg = new TextView(this);
             seg.setText(isRootSeg ? rootShortLabel(node) : node.getName());
-            seg.setTextSize(12);
+            seg.setTextSize(14);
             boolean isLast = i == chain.size() - 1;
             seg.setTextColor(isLast ? Color.DKGRAY : getResources().getColor(android.R.color.holo_blue_dark));
             seg.setPadding(dp(2), dp(2), dp(2), dp(2));
@@ -699,7 +738,7 @@ public class FolderPickerActivity extends Activity {
             if (!isLast) {
                 TextView sep = new TextView(this);
                 sep.setText(" \u203A ");
-                sep.setTextSize(12);
+                sep.setTextSize(14);
                 sep.setTextColor(Color.GRAY);
                 breadcrumbRow.addView(sep);
             }
@@ -779,7 +818,7 @@ public class FolderPickerActivity extends Activity {
             icon.setPadding(0, 0, dp(10), 0);
 
             TextView name = new TextView(FolderPickerActivity.this);
-            name.setTextSize(15);
+            name.setTextSize(17);
 
             boolean isBack = position == 0;
             icon.setText(isBack ? "\u2B06\uFE0F" : "\uD83D\uDCC1");
