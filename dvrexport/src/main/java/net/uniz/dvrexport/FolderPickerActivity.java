@@ -103,7 +103,7 @@ public class FolderPickerActivity extends Activity {
 
         TextView title = new TextView(this);
         title.setText(T.t("Куда сохранить?", "Hara saxlansın?", "Where to save?"));
-        title.setTextSize(18);
+        title.setTextSize(22); // крупнее (24.12.2026, по просьбе Ceyhun)
         root.addView(title);
 
         breadcrumbRow = new LinearLayout(this);
@@ -118,7 +118,7 @@ public class FolderPickerActivity extends Activity {
         root.addView(breadcrumbScroll);
 
         pathLabel = new TextView(this);
-        pathLabel.setTextSize(16);
+        pathLabel.setTextSize(19); // крупнее (24.12.2026, по просьбе Ceyhun)
         pathLabel.setTextColor(Color.DKGRAY);
         pathLabel.setPadding(0, dp(4), 0, dp(8));
         root.addView(pathLabel);
@@ -520,6 +520,15 @@ public class FolderPickerActivity extends Activity {
         }
         if (hasRemovableVolume()) {
             cards.add(buildUsbSafCard());
+        } else if (BuildConfig.ENABLE_SERVER_SWITCH) {
+            // Затычка-флешка только для dev-сборки (24.12.2026, по просьбе Ceyhun) — на телефоне
+            // без настоящей флешки карточка "Xarici yaddaş" иначе вообще не появляется, и
+            // проверить этот экран/поток сохранения дома (без машины) было нечем. Обычная
+            // локальная папка под видом флешки — для car-сборки этой ветки вообще нет
+            // (ENABLE_SERVER_SWITCH=false), так что в боевой сборке её никогда не будет.
+            File fakeUsb = new File(getFilesDir(), "dev_fake_usb");
+            if (!fakeUsb.exists()) fakeUsb.mkdirs();
+            cards.add(buildRootCard(fakeUsb));
         }
 
         for (int i = 0; i < cards.size(); i += 2) {
@@ -744,6 +753,9 @@ public class FolderPickerActivity extends Activity {
 
         LinearLayout textCol = new LinearLayout(this);
         textCol.setOrientation(LinearLayout.VERTICAL);
+        // Центрировать содержимое столбца по горизонтали (24.12.2026, по просьбе Ceyhun — раньше
+        // текст был прижат к иконке/левому краю оставшейся ширины, а не по центру).
+        textCol.setGravity(Gravity.CENTER_HORIZONTAL);
         LinearLayout.LayoutParams textColLp = new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         card.addView(textCol, textColLp);
@@ -753,12 +765,14 @@ public class FolderPickerActivity extends Activity {
         label.setTextColor(Color.WHITE);
         label.setTypeface(label.getTypeface(), android.graphics.Typeface.BOLD);
         label.setTextSize(19);
+        label.setGravity(Gravity.CENTER);
         textCol.addView(label);
 
         TextView sub = new TextView(this);
         sub.setText(subText);
         sub.setTextColor(Color.argb(220, 255, 255, 255));
         sub.setTextSize(15);
+        sub.setGravity(Gravity.CENTER);
         sub.setPadding(0, dp(2), 0, 0);
         textCol.addView(sub);
     }
