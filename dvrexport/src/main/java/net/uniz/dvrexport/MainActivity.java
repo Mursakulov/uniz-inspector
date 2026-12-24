@@ -7,10 +7,14 @@ import android.content.DialogInterface;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -93,7 +97,8 @@ public class MainActivity extends Activity {
     private String lastErrors = "";
     private int lastTotalReported = 0;
     private final Set<DvrClient.FileInfo> selected = new HashSet<>();
-    private final Map<DvrClient.FileInfo, View> dotByFile = new HashMap<>();
+    private final Map<DvrClient.FileInfo, SelectionDotView> dotByFile = new HashMap<>();
+    private final Map<DvrClient.FileInfo, TextView> flashByFile = new HashMap<>();
     private final ExecutorService thumbPool = Executors.newFixedThreadPool(2);
     private int columnCount = 4;
 
@@ -589,6 +594,7 @@ public class MainActivity extends Activity {
         selected.clear();
         selectionMode = false;
         dotByFile.clear();
+        flashByFile.clear();
         updateSelectionBar();
         contentColumn.removeAllViews();
         status.setText(T.t("Загружается список файлов, подождите...",
@@ -778,8 +784,21 @@ public class MainActivity extends Activity {
             }
         });
 
-        int dotSize = dp(20);
-        View dot = new View(this);
+        // Крупная цифра порядка выбора — всплывает по центру превью на долю секунды в момент
+        // выбора файла (не при снятии выбора), затем сама гаснет. Обсуждение 24.12.2026.
+        final TextView flash = new TextView(this);
+        flash.setTextColor(Color.WHITE);
+        flash.setTypeface(flash.getTypeface(), android.graphics.Typeface.BOLD);
+        flash.setTextSize(TypedValue.COMPLEX_UNIT_PX, thumbH * 0.32f);
+        flash.setShadowLayer(dp(6), 0, 0, Color.argb(190, 0, 0, 0));
+        flash.setAlpha(0f);
+        flash.setVisibility(View.INVISIBLE);
+        box.addView(flash, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        flashByFile.put(f, flash);
+
+        int dotSize = dp(26);
+        SelectionDotView dot = new SelectionDotView(this);
         FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(dotSize, dotSize, Gravity.TOP | Gravity.END);
         dotLp.topMargin = dp(4);
         dotLp.rightMargin = dp(4);
@@ -792,8 +811,42 @@ public class MainActivity extends Activity {
         return box;
     }
 
-    /** Точка-индикатор выбора: пустая/с рамкой — не выбран, залитая — выбран. */
-    private void applyDotStyle(View dot, boolean sel) {
+    /** Точка-индикатор выбора: с рамкой — не выбран, залитая с галочкой внутри — выбран. */
+    private static class SelectionDotView extends View {
+        private boolean checked;
+
+        SelectionDotView(android.content.Context ctx) {
+            super(ctx);
+        }
+
+        void setChecked(boolean c) {
+            if (checked != c) {
+                checked = c;
+                invalidate();
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            if (!checked) return;
+            float s = getWidth();
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            p.setColor(Color.WHITE);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(s * 0.12f);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeJoin(Paint.Join.ROUND);
+            float cx = s / 2f, cy = getHeight() / 2f;
+            Path path = new Path();
+            path.moveTo(cx - s * 0.22f, cy + s * 0.02f);
+            path.lineTo(cx - s * 0.04f, cy + s * 0.2f);
+            path.lineTo(cx + s * 0.26f, cy - s * 0.18f);
+            canvas.drawPath(path, p);
+        }
+    }
+
+    private void applyDotStyle(SelectionDotView dot, boolean sel) {
         GradientDrawable gd = new GradientDrawable();
         gd.setShape(GradientDrawable.OVAL);
         if (sel) {
@@ -804,6 +857,30 @@ public class MainActivity extends Activity {
             gd.setStroke(dp(2), Color.WHITE);
         }
         dot.setBackground(gd);
+        dot.setChecked(sel);
+    }
+
+    /** Порядковый номер, под которым файл только что попал в выбранные — всплывает по центру
+     *  превью и гаснет сам; это не постоянный индикатор (та роль — у SelectionDotView). */
+    private void flashSelectionOrder(DvrClient.FileInfo f, int order) {
+        final TextView flash = flashByFile.get(f);
+        if (flash == null) return;
+        flash.animate().cancel();
+        flash.setText(String.valueOf(order));
+        flash.setAlpha(0f);
+        flash.setVisibility(View.VISIBLE);
+        flash.animate().alpha(1f).setDuration(120).withEndAction(new Runnable() {
+            @Override
+            public void run() {
+                flash.animate().alpha(0f).setStartDelay(260).setDuration(220)
+                        .withEndAction(new Runnable() {
+                            @Override
+                            public void run() {
+                                flash.setVisibility(View.INVISIBLE);
+                            }
+                        }).start();
+            }
+        }).start();
     }
 
     private void toggleSelection(DvrClient.FileInfo f) {
@@ -811,6 +888,7 @@ public class MainActivity extends Activity {
             selected.remove(f);
         } else {
             selected.add(f);
+            flashSelectionOrder(f, selected.size());
         }
         if (selected.isEmpty()) selectionMode = false;
         updateSelectionUi();
@@ -833,7 +911,7 @@ public class MainActivity extends Activity {
     }
 
     private void updateSelectionUi() {
-        for (Map.Entry<DvrClient.FileInfo, View> e : dotByFile.entrySet()) {
+        for (Map.Entry<DvrClient.FileInfo, SelectionDotView> e : dotByFile.entrySet()) {
             e.getValue().setVisibility(selectionMode ? View.VISIBLE : View.GONE);
             applyDotStyle(e.getValue(), selected.contains(e.getKey()));
         }
