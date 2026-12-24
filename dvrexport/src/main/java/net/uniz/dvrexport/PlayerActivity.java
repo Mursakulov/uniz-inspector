@@ -371,7 +371,12 @@ public class PlayerActivity extends Activity {
 
         PlayPauseButton(android.content.Context ctx) {
             super(ctx);
-            paint.setColor(Color.BLACK);
+            // НАЙДЕНА РЕАЛЬНАЯ ПРИЧИНА (24.12.2026): фигура рисовалась чёрным (Color.BLACK) поверх
+            // controlsBar (полупрозрачный чёрный, argb(170,0,0,0)) на чёрном фоне экрана плеера
+            // (root.setBackgroundColor(Color.BLACK)) — чёрное на чёрном просто невидимо, на любом
+            // устройстве и при любой реализации (Button/ImageButton/View — не важно, цвет был
+            // чёрным во всех трёх). Никакой экзотики прошивки тут не было, это была ошибка цвета.
+            paint.setColor(Color.WHITE);
             paint.setStyle(Paint.Style.FILL);
         }
 
