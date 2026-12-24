@@ -885,8 +885,22 @@ public class MainActivity extends Activity {
      * (круг/линия/овал), в отличие от сложного значка типа USB-трезубца.
      */
     private static class GlobeIconView extends View {
+        // Белый контур был рассчитан на капсулу с синим фоном (b123) — на светлой панели leftCol
+        // (rgb 245,245,248) он сливался с фоном и был не виден (обнаружено по скриншоту b124).
+        // DKGRAY — тот же тон, что у соседних некрупных элементов панели (крестик "✕" отмены
+        // выбора, подпись автора внизу), так что глобус читается как часть той же приглушённой
+        // палитры, а не выпадает.
+        private int lineColor = Color.DKGRAY;
+
         GlobeIconView(android.content.Context ctx) {
             super(ctx);
+        }
+
+        void setLineColor(int color) {
+            if (lineColor != color) {
+                lineColor = color;
+                invalidate();
+            }
         }
 
         @Override
@@ -895,7 +909,7 @@ public class MainActivity extends Activity {
             float s = Math.min(getWidth(), getHeight());
             if (s <= 0) return;
             Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-            p.setColor(Color.WHITE);
+            p.setColor(lineColor);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(s * 0.09f);
             p.setStrokeCap(Paint.Cap.ROUND);
