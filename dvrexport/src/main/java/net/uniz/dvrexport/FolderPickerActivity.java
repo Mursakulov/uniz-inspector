@@ -618,11 +618,16 @@ public class FolderPickerActivity extends Activity {
      * прав Android (нужны системные права/MANAGE_EXTERNAL_STORAGE), а не баг сопоставления id —
      * само сопоставление (root id как префикс tree document id) подтвердилось логом верным.
      *
-     * Теперь — штатный API именно для этого случая: `StorageManager.getStorageVolume(Uri)`
-     * находит том по SAF-дереву БЕЗ обращения к общему списку root'ов, а
-     * `StorageStatsManager.getFreeBytes(UUID)` для тома, на который у приложения уже есть
-     * SAF-доступ, не требует дополнительных прав (в отличие от произвольного тома). Доступно с
-     * Android 8.0 (API 26) — на магнитоле Android 9, подходит.
+     * Было (b145): `StorageManager.getStorageVolume(Uri)` — по документации Google доступен с
+     * Android 7.0 (API 24), но на ЭТОЙ прошивке магнитолы его physически нет в framework.jar:
+     * `NoSuchMethodError: No virtual method getStorageVolume(Landroid/net/Uri;)...` — подтверждено
+     * логом из debugFile() 24.12.2026. Урезанный/изменённый производителем образ AOSP.
+     *
+     * Теперь — тот же `StorageManager.getStorageVolumes()` (БЕЗ аргумента-Uri, список всех томов),
+     * которым мы уже успешно пользуемся в hasRemovableVolume()/requestSafAccessToRemovableVolume()
+     * (эти вызовы подтверждённо работают на этой прошивке) — берём из него первый съёмный том и его
+     * UUID, а дальше как и раньше `StorageStatsManager.getFreeBytes(UUID)`. Доступно с Android 8.0
+     * (API 26) — на магнитоле Android 9, подходит.
      */
     private long usbFreeBytes() {
         debugFile("usbFreeBytes() вызван, usbTreeUri=" + usbTreeUri);
@@ -638,10 +643,16 @@ public class FolderPickerActivity extends Activity {
         }
         try {
             StorageManager sm = (StorageManager) getSystemService(Context.STORAGE_SERVICE);
-            StorageVolume volume = sm.getStorageVolume(usbTreeUri);
+            StorageVolume volume = null;
+            for (StorageVolume v : sm.getStorageVolumes()) {
+                if (!v.isPrimary()) {
+                    volume = v;
+                    break;
+                }
+            }
             if (volume == null) {
-                Log.d(TAG_USB_FREE, "getStorageVolume(" + usbTreeUri + ") вернул null");
-                debugFile("getStorageVolume(" + usbTreeUri + ") вернул null");
+                Log.d(TAG_USB_FREE, "getStorageVolumes(): съёмный том не найден");
+                debugFile("getStorageVolumes(): съёмный том не найден");
                 return -1;
             }
             String uuidStr = volume.getUuid(); // null для основной/эмулированной памяти
