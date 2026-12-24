@@ -168,7 +168,7 @@ public class FolderPickerActivity extends Activity {
 
     private void setHereButtonEnabled(boolean enabled) {
         hereButton.setEnabled(enabled);
-        hereButton.setAlpha(enabled ? 1f : 0.4f);
+        hereButton.setAlpha(enabled ? 1f : 0.65f);
     }
 
     /**
@@ -321,7 +321,7 @@ public class FolderPickerActivity extends Activity {
         });
 
         TextView icon = new TextView(this);
-        icon.setText(isPrimaryRoot(r) ? "\uD83D\uDCF1" : "\uD83D\uDD0C");
+        icon.setText(isPrimaryRoot(r) ? "\uD83D\uDCF1" : "\uD83D\uDCBE");
         icon.setTextSize(26);
         icon.setGravity(Gravity.CENTER);
         card.addView(icon);
