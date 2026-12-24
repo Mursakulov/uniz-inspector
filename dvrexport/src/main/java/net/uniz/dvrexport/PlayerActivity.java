@@ -2,6 +2,7 @@ package net.uniz.dvrexport;
 
 import android.app.Activity;
 import android.graphics.Color;
+import android.graphics.drawable.Drawable;
 import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Bundle;
@@ -145,8 +146,8 @@ public class PlayerActivity extends Activity {
         controlsBar.setVisibility(View.GONE); // появится после onPrepared()
 
         playPauseBtn = new Button(this);
-        playPauseBtn.setText("⏸\uFE0E");
         playPauseBtn.setAllCaps(false);
+        setPlayPauseIcon(true);
         playPauseBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -242,7 +243,7 @@ public class PlayerActivity extends Activity {
             public void onPrepared(MediaPlayer mp) {
                 seekBar.setMax(video.getDuration());
                 video.start();
-                playPauseBtn.setText("⏸\uFE0E");
+                setPlayPauseIcon(true);
                 handler.removeCallbacks(progressTick);
                 handler.post(progressTick);
                 showControls();
@@ -251,7 +252,7 @@ public class PlayerActivity extends Activity {
         video.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
             @Override
             public void onCompletion(MediaPlayer mp) {
-                playPauseBtn.setText("▶\uFE0E");
+                setPlayPauseIcon(false);
                 handler.removeCallbacks(hideControlsTask);
                 controlsBar.setVisibility(View.VISIBLE);
             }
@@ -307,10 +308,10 @@ public class PlayerActivity extends Activity {
     private void togglePlayPause() {
         if (safeIsPlaying()) {
             video.pause();
-            playPauseBtn.setText("▶\uFE0E");
+            setPlayPauseIcon(false);
         } else {
             video.start();
-            playPauseBtn.setText("⏸\uFE0E");
+            setPlayPauseIcon(true);
         }
     }
 
@@ -320,6 +321,26 @@ public class PlayerActivity extends Activity {
         } catch (Exception e) {
             return false;
         }
+    }
+
+    /**
+     * Было: play/pause — просто текст-эмодзи ("▶"/"⏸") на кнопке. Ceyhun заметил (24.12.2026, п.8
+     * бэклога), что на прошивке магнитолы "⏸" рендерится цветным (жёлтым), а "▶" — монохромным
+     * чёрным, из-за чего кнопки выглядят несогласованно; попытка форсировать монохромный рендер
+     * через Unicode text-presentation selector (U+FE0E) эффекта не дала (прошивка его игнорирует).
+     * Теперь — встроенные системные векторные иконки Android (`ic_media_play`/`ic_media_pause`,
+     * в платформе с API 1, корректной формы без рисования от руки) с явным принудительным чёрным
+     * цветом через `setTint()` — цвет гарантирован кодом, не зависит от шрифта/прошивки устройства.
+     */
+    private void setPlayPauseIcon(boolean playing) {
+        int resId = playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play;
+        Drawable icon = getDrawable(resId).mutate();
+        icon.setTint(Color.BLACK);
+        int size = (int) (28 * getResources().getDisplayMetrics().density);
+        icon.setBounds(0, 0, size, size);
+        playPauseBtn.setText("");
+        playPauseBtn.setCompoundDrawables(icon, null, null, null);
+        playPauseBtn.setGravity(Gravity.CENTER);
     }
 
     private void showControls() {

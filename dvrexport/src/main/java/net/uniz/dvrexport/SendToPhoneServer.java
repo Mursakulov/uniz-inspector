@@ -256,17 +256,20 @@ final class SendToPhoneServer {
                 } catch (Exception e) {
                     enc = f.fileName;
                 }
+                // Чекбокс — после текста, а не перед ним (по просьбе Ceyhun, 24.12.2026): порядок
+                // в разметке и есть порядок отображения при display:flex, доп. стилей не нужно.
                 sb.append("<li style=\"margin:10px 0;padding:10px;background:#f2f2f5;border-radius:8px;")
                         .append("display:flex;align-items:center;gap:10px\">")
-                        .append("<input type=\"checkbox\" class=\"filechk\" checked ")
-                        .append("data-href=\"/get?k=").append(token).append("&n=").append(enc)
-                        .append("\" data-name=\"").append(escapeHtml(f.fileName))
-                        .append("\" style=\"width:22px;height:22px;flex:none\">")
                         .append("<span style=\"flex:1;min-width:0\">")
                         .append("<span style=\"font-weight:bold;word-break:break-all\">")
                         .append(escapeHtml(f.fileName)).append("</span><br>")
                         .append("<span style=\"color:#777;font-size:13px\">")
-                        .append(humanSize(f.fileSize)).append("</span></span></li>");
+                        .append(humanSize(f.fileSize)).append("</span></span>")
+                        .append("<input type=\"checkbox\" class=\"filechk\" checked ")
+                        .append("data-href=\"/get?k=").append(token).append("&n=").append(enc)
+                        .append("\" data-name=\"").append(escapeHtml(f.fileName))
+                        .append("\" style=\"width:22px;height:22px;flex:none\">")
+                        .append("</li>");
             }
             sb.append("</ul>");
 

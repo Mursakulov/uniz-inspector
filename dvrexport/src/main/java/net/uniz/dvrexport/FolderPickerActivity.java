@@ -14,6 +14,7 @@ import android.os.Environment;
 import android.os.storage.StorageManager;
 import android.os.storage.StorageVolume;
 import android.provider.DocumentsContract;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -486,43 +487,49 @@ public class FolderPickerActivity extends Activity {
         buildRootCards();
     }
 
+    /**
+     * Было: File-корни (внутр. память) разбивались парами по 2 в ряд отдельным циклом, а
+     * SAF-карточка флешки добавлялась ПОСЛЕ, уже своим собственным, всегда полноширинным рядом —
+     * поэтому при одном File-корне и одной SAF-карточке получались два ряда одна под другой вместо
+     * одного ряда из двух (баг из docs/DVREXPORT-UI-TODO.md, п.1; диагностирован 24.12.2026, но
+     * тогда не был исправлен в коде — только описан). Теперь собираем ОБЩИЙ список карточек (File
+     * вперемешку с SAF в конце) и разбиваем на пары уже его — независимо от того, какая карточка
+     * из File, а какая из SAF.
+     */
     private void buildRootCards() {
         rootsColumn.removeAllViews();
         int gap = dp(8);
-        for (int i = 0; i < roots.size(); i += 2) {
+
+        List<View> cards = new ArrayList<>();
+        for (File r : roots) {
+            cards.add(buildRootCard(r));
+        }
+        if (hasRemovableVolume()) {
+            cards.add(buildUsbSafCard());
+        }
+
+        for (int i = 0; i < cards.size(); i += 2) {
             LinearLayout rowLayout = new LinearLayout(this);
             rowLayout.setOrientation(LinearLayout.HORIZONTAL);
             LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             if (i > 0) rowLp.topMargin = gap;
 
-            final File r1 = roots.get(i);
-            View card1 = buildRootCard(r1);
-            LinearLayout.LayoutParams lp1 = (i + 1 < roots.size())
+            View card1 = cards.get(i);
+            LinearLayout.LayoutParams lp1 = (i + 1 < cards.size())
                     ? new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                     : new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             rowLayout.addView(card1, lp1);
 
-            if (i + 1 < roots.size()) {
-                View card2 = buildRootCard(roots.get(i + 1));
+            if (i + 1 < cards.size()) {
+                View card2 = cards.get(i + 1);
                 LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(
                         0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
                 lp2.leftMargin = gap;
                 rowLayout.addView(card2, lp2);
             }
             rootsColumn.addView(rowLayout, rowLp);
-        }
-
-        if (hasRemovableVolume()) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            if (!roots.isEmpty()) rowLp.topMargin = gap;
-            row.addView(buildUsbSafCard(), new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-            rootsColumn.addView(row, rowLp);
         }
     }
 
@@ -590,27 +597,56 @@ public class FolderPickerActivity extends Activity {
      * ExternalStorageProvider). Если что-то пошло не так (другой провайдер, нет колонки и т.п.) —
      * возвращаем -1, и карточка просто покажет заглушку "USB", как и раньше.
      */
+    private static final String TAG_USB_FREE = "UniZ.UsbFree";
+
+    /**
+     * Временная диагностика (п.2 бэклога, 24.12.2026): на флешке Ceyhun карточка так и не
+     * показывает реальный объём — код либо не находит подходящий root_id (предположение о том, что
+     * root id всегда префикс tree document id, не подтверждено на его конкретном накопителе), либо
+     * сам провайдер не отдаёт available_bytes для этой флешки, либо что-то падает раньше. Логи
+     * покажут, какой из трёх случаев это на самом деле, вместо дальнейших гипотез вслепую.
+     * Смотреть через `adb logcat -s UniZ.UsbFree` при открытой флешке.
+     */
     private long usbFreeBytes() {
-        if (usbTreeUri == null) return -1;
+        if (usbTreeUri == null) {
+            Log.d(TAG_USB_FREE, "usbTreeUri == null");
+            return -1;
+        }
         try {
-            Uri rootsUri = DocumentsContract.buildRootsUri(usbTreeUri.getAuthority());
+            String authority = usbTreeUri.getAuthority();
             String treeId = DocumentsContract.getTreeDocumentId(usbTreeUri);
+            Log.d(TAG_USB_FREE, "usbTreeUri=" + usbTreeUri + " authority=" + authority
+                    + " treeId=" + treeId);
+            Uri rootsUri = DocumentsContract.buildRootsUri(authority);
             Cursor c = getContentResolver().query(rootsUri, new String[]{
                     DocumentsContract.Root.COLUMN_ROOT_ID,
                     DocumentsContract.Root.COLUMN_AVAILABLE_BYTES,
             }, null, null, null);
-            if (c == null) return -1;
+            if (c == null) {
+                Log.d(TAG_USB_FREE, "query вернул null Cursor для " + rootsUri);
+                return -1;
+            }
             try {
+                boolean any = false;
                 while (c.moveToNext()) {
+                    any = true;
                     String rootId = c.getString(0);
-                    if (rootId != null && treeId.startsWith(rootId)) {
-                        return c.getLong(1);
+                    long available = c.getLong(1);
+                    boolean match = rootId != null && treeId.startsWith(rootId);
+                    Log.d(TAG_USB_FREE, "root_id=" + rootId + " available_bytes=" + available
+                            + " match=" + match);
+                    if (match) {
+                        return available;
                     }
+                }
+                if (!any) {
+                    Log.d(TAG_USB_FREE, "roots-таблица пуста для authority=" + authority);
                 }
             } finally {
                 c.close();
             }
-        } catch (Throwable ignore) {
+        } catch (Throwable t) {
+            Log.d(TAG_USB_FREE, "исключение: " + t, t);
         }
         return -1;
     }

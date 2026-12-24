@@ -40,6 +40,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -107,6 +108,17 @@ public class MainActivity extends Activity {
     private ExecutorService thumbPool = Executors.newFixedThreadPool(2);
     private int columnCount = 4;
 
+    /**
+     * Кэш уже декодированных миниатюр по thumbnailPath (п.7 бэклога, 24.12.2026). Без кэша КАЖДАЯ
+     * перестройка экрана (смена языка, смена категории на тот же набор файлов) заново качала по
+     * сети и декодировала превью для ВСЕХ видимых файлов — Ceyhun заметил тормоза/рывки даже на
+     * быстром телефоне, не только на слабом железе магнитолы, а это явный признак, что дело не в
+     * CPU-стоимости перестройки вью, а в повторных сетевых запросах к регистратору. Теперь
+     * loadThumbnail() сначала проверяет кэш — если миниатюра уже когда-то загружалась, ставится
+     * мгновенно, без похода в сеть.
+     */
+    private final Map<String, Bitmap> thumbCache = new ConcurrentHashMap<>();
+
     // Размер плитки превью — ориентир, собранный 23.12 по фото заводского родного приложения
     // (сайдбар ~20% ширины экрана, 5 колонок) и по реальному кадру регистратора (ffprobe:
     // 2560x1920, ровно 4:3): на экране магнитолы 1920x1080dp при этих размерах автосетка сама
@@ -115,9 +127,13 @@ public class MainActivity extends Activity {
     private static final int THUMB_H_DP = 225; // 300 * 3/4 — тот же 4:3, что у реального кадра
     private static final int TILE_GAP_DP = 12;
 
-    // Было 0.27f — расхождение с заводским (~20% по фото-сравнению 24.12.2026, см.
-    // docs/DVREXPORT-UI-TODO.md п.5) само по себе срезало columnCount с ожидаемых ~5 до 4.
-    private static final float LEFT_COL_WEIGHT = 0.20f;
+    // Было 0.27f, затем 0.20f — расхождение с заводским (~20% по фото-сравнению 24.12.2026, см.
+    // docs/DVREXPORT-UI-TODO.md п.5). Но 0.20f оказалось недостаточно: экран магнитолы 1920dp,
+    // при весе 0.20 контент = 1920*0.80 = 1536dp, а 5 колонок требуют >= 5*(300+12) = 1560dp —
+    // не хватило 24dp, снова получалось 4 колонки. При 0.18 контент = 1920*0.82 = 1574dp >= 1560 —
+    // с запасом. Освобождённую ширину компенсирует перенос самой длинной категории в две строки
+    // (см. twoLineIfNeeded()/fitCategoryFontSp() ниже) — шрифт не мельчает, а даже растёт.
+    private static final float LEFT_COL_WEIGHT = 0.18f;
 
     /** Единый размер шрифта кнопок категорий — подобран в buildUi() под самую длинную строку. */
     private int categoryFontSp = 14;
@@ -319,7 +335,7 @@ public class MainActivity extends Activity {
         int[] colors = {Color.rgb(33, 112, 212), Color.rgb(214, 69, 65), Color.rgb(46, 160, 100)};
         int ci = 0;
         for (final int dirType : DvrClient.allDirTypes()) {
-            categories.addView(categoryButton(DvrClient.dirTypeName(dirType), colors[ci % colors.length],
+            categories.addView(categoryButton(twoLineIfNeeded(DvrClient.dirTypeName(dirType)), colors[ci % colors.length],
                     new View.OnClickListener() {
                         @Override
                         public void onClick(View v) {
@@ -458,6 +474,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         super.onDestroy();
         thumbPool.shutdownNow();
+        thumbCache.clear();
     }
 
     /**
@@ -509,8 +526,9 @@ public class MainActivity extends Activity {
         // Ceyhun (24.12.2026): по высоте в левой колонке много свободного места — кнопки можно
         // сделать выше, используя эту высоту, и за счёт неё поднять шрифт. Единый размер шрифта
         // для ВСЕХ кнопок категорий подобран один раз в buildUi() (fitCategoryFontSp()) под самую
-        // длинную строку ("Защищённые видео (удар/SOS)" на русском) так, чтобы она умещалась в
-        // одну строку по ширине кнопки с запасом — сюда просто подставляется готовое значение.
+        // длинную категорию ("Защищённые видео (удар/SOS)" на русском, перенесённую в две строки
+        // через twoLineIfNeeded()) так, чтобы каждая из двух строк умещалась по ширине кнопки с
+        // запасом — сюда просто подставляется готовое значение.
         // Высота кнопки (через вертикальный padding) подстроена под этот же, уже увеличенный,
         // шрифт — просторнее, чем было при 14sp/dp(10).
         b.setTextSize(categoryFontSp);
@@ -540,7 +558,12 @@ public class MainActivity extends Activity {
      * и есть ответ; если даже 10sp не влезает (экран совсем узкий), берём 10sp как пол.
      */
     private int fitCategoryFontSp(int leftColWidthDp) {
-        String longest = DvrClient.dirTypeName(DvrClient.DIR_EMERGENCY); // "Защищённые видео (удар/SOS)"
+        // После сужения колонки (0.20f -> 0.18f, см. LEFT_COL_WEIGHT) самая длинная категория
+        // переносится в две строки (twoLineIfNeeded()) — поэтому шрифт теперь подбирается не под
+        // ВСЮ фразу целиком в одну строку, а под САМУЮ ДЛИННУЮ ИЗ ДВУХ строк по отдельности. Это
+        // и даёт заметно более крупный шрифт, чем раньше (уточнение Ceyhun, 24.12.2026, продолжение
+        // п.5): "Защищённые видео" / "(удар/SOS)" по отдельности короче, чем вся фраза вместе.
+        String[] lines = twoLineIfNeeded(DvrClient.dirTypeName(DvrClient.DIR_EMERGENCY)).split("\n");
         int leftColPadDp = 10 * 2; // leftCol.setPadding(dp(10)) слева/справа
         int buttonPadDp = 14 * 2; // горизонтальный padding кнопки, см. выше
         int availableWidthDp = leftColWidthDp - leftColPadDp - buttonPadDp;
@@ -548,11 +571,31 @@ public class MainActivity extends Activity {
         Paint measure = new Paint(Paint.ANTI_ALIAS_FLAG);
         measure.setTypeface(android.graphics.Typeface.DEFAULT_BOLD); // кнопки жирные
         float density = getResources().getDisplayMetrics().scaledDensity;
-        for (int sp = 20; sp >= 10; sp--) {
+        for (int sp = 28; sp >= 10; sp--) {
             measure.setTextSize(sp * density);
-            if (measure.measureText(longest) <= availableWidthPx) return sp;
+            boolean fits = true;
+            for (String line : lines) {
+                if (measure.measureText(line) > availableWidthPx) {
+                    fits = false;
+                    break;
+                }
+            }
+            if (fits) return sp;
         }
         return 10;
+    }
+
+    /**
+     * Переносит длинную категорию вида "Текст (уточнение)" на две строки — "Текст" / "(уточнение)"
+     * — по просьбе Ceyhun (24.12.2026, п.5): так самая длинная из двух строк заметно короче всей
+     * фразы, и шрифт кнопок можно сделать крупнее, при этом ещё и сузив саму колонку. Срабатывает
+     * для любой категории с такой структурой (сейчас это только "Защищённые видео (удар/SOS)"),
+     * остальные короткие названия проходят через метод без изменений.
+     */
+    private static String twoLineIfNeeded(String text) {
+        int idx = text.indexOf(" (");
+        if (idx < 0) return text;
+        return text.substring(0, idx) + "\n" + text.substring(idx + 1);
     }
 
     /**
@@ -1114,6 +1157,14 @@ public class MainActivity extends Activity {
      */
     private void loadThumbnail(final String thumbnailPath, final RectThumbView target) {
         if (thumbnailPath == null || thumbnailPath.isEmpty()) return;
+        // Если эта миниатюра уже когда-то грузилась (например, до смены языка) — ставим сразу из
+        // кэша, без похода в сеть. Именно повторная сетевая загрузка ВСЕХ миниатюр при каждой
+        // перестройке экрана и была настоящей причиной "долго думает + моргание" при смене языка.
+        Bitmap cached = thumbCache.get(thumbnailPath);
+        if (cached != null) {
+            target.setBitmap(cached);
+            return;
+        }
         final int reqW = dp(THUMB_W_DP);
         final int reqH = dp(THUMB_H_DP);
         thumbPool.execute(new Runnable() {
@@ -1123,6 +1174,7 @@ public class MainActivity extends Activity {
                     final byte[] bytes = DvrClient.fetchBytes(thumbnailPath);
                     final Bitmap bmp = decodeSampledBitmap(bytes, reqW, reqH);
                     if (bmp == null) return;
+                    thumbCache.put(thumbnailPath, bmp);
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
