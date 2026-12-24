@@ -289,8 +289,11 @@ public class MainActivity extends Activity {
 
         TextView author = new TextView(this);
         author.setText(About.line(this));
-        author.setTextSize(10);
-        author.setTextColor(Color.GRAY);
+        // Было 10sp/GRAY — мелко и сливалось со светлым фоном панели (rgb 245,245,248),
+        // заметил Ceyhun 24.12.2026. DKGRAY темнее GRAY почти вдвое — тот же тон, что уже
+        // используется для глобуса и крестика отмены выбора на этой панели.
+        author.setTextSize(12);
+        author.setTextColor(Color.DKGRAY);
         author.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams authorLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
