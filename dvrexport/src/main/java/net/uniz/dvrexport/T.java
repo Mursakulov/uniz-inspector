@@ -35,6 +35,21 @@ final class T {
         c.getSharedPreferences("prefs", Context.MODE_PRIVATE).edit().putInt("lang", lang).apply();
     }
 
+    /** Прямой выбор языка (капсула AZ/RU/EN — тап по конкретному коду, а не цикл next()). */
+    static synchronized void set(Context c, int which) {
+        init(c);
+        if (which < 0 || which > 2 || which == lang) {
+            return;
+        }
+        lang = which;
+        c.getSharedPreferences("prefs", Context.MODE_PRIVATE).edit().putInt("lang", lang).apply();
+    }
+
+    /** Текущий язык (0=RU, 1=AZ, 2=EN) — для подсветки активного кода в капсуле. */
+    static int current() {
+        return lang;
+    }
+
     static String code() {
         return lang == 1 ? "AZ" : lang == 2 ? "EN" : "RU";
     }
