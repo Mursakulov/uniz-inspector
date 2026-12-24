@@ -176,9 +176,13 @@ public class PlayerActivity extends Activity {
             }
         });
         // Фиксированный размер кнопки (а не WRAP_CONTENT) — без него кнопка схлопывалась почти до
-        // размера одной иконки и выглядела "микроскопической" (жалоба 24.12.2026).
-        int playBtnSize = dp(56);
-        controlsBar.addView(playPauseBtn, new LinearLayout.LayoutParams(playBtnSize, playBtnSize));
+        // размера одной иконки и выглядела "микроскопической" (жалоба 24.12.2026). По просьбе
+        // Ceyhun (24.12.2026) кнопка теперь прямоугольная, а не квадратная — иконка (всегда
+        // квадратная сама по себе, см. PlayPauseDrawable) при этом остаётся строго по центру
+        // прямоугольника, т.к. центрирует её сам ImageView через ScaleType.CENTER.
+        int playBtnWidth = dp(72);
+        int playBtnHeight = dp(48);
+        controlsBar.addView(playPauseBtn, new LinearLayout.LayoutParams(playBtnWidth, playBtnHeight));
 
         seekBar = new SeekBar(this);
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -364,24 +368,36 @@ public class PlayerActivity extends Activity {
      */
     private void setPlayPauseIcon(boolean playing) {
         int size = (int) (34 * getResources().getDisplayMetrics().density);
-        Drawable icon = new PlayPauseDrawable(playing, Color.BLACK);
-        icon.setBounds(0, 0, size, size);
+        // intrinsic-размер иконки объявлен в самом Drawable (см. ниже) — ручной setBounds() здесь
+        // больше не нужен и даже вреден: без объявленного intrinsic-размера ScaleType.CENTER на
+        // ImageView считает (vwidth-dwidth)/2 с dwidth=-1 (значение по умолчанию у Drawable) и
+        // получает ОТРИЦАТЕЛЬНУЮ ширину прямоугольника — иконка просто переставала рисоваться
+        // (баг, который поймал Ceyhun 24.12.2026 на b151 — кнопка "исчезла"). Теперь ImageView сам
+        // корректно центрирует square-иконку внутри кнопки, какой бы формы (квадрат/прямоугольник)
+        // кнопка ни была.
+        Drawable icon = new PlayPauseDrawable(playing, Color.BLACK, size);
         playPauseBtn.setImageDrawable(icon);
     }
 
     /** Рисует треугольник (play) или два прямоугольника (pause) напрямую через Canvas — размер
      *  подгоняется под getBounds() в момент отрисовки, без растяжения готовой картинки, поэтому
-     *  контур всегда чёткий на любом экране/плотности пикселей. Центрирование — геометрическое:
-     *  центроид треугольника и середина просвета между барами паузы совпадают с центром квадрата. */
+     *  контур всегда чёткий на любом экране/плотности пикселей. Иконка всегда square (сторона —
+     *  intrinsicSize), а центрирует её внутри кнопки (квадратной или прямоугольной) сам ImageView
+     *  через ScaleType.CENTER, т.к. ниже объявлен настоящий intrinsic-размер. */
     private static final class PlayPauseDrawable extends Drawable {
         private final boolean playing;
+        private final int intrinsicSize;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-        PlayPauseDrawable(boolean playing, int color) {
+        PlayPauseDrawable(boolean playing, int color, int intrinsicSize) {
             this.playing = playing;
+            this.intrinsicSize = intrinsicSize;
             paint.setColor(color);
             paint.setStyle(Paint.Style.FILL);
         }
+
+        @Override public int getIntrinsicWidth() { return intrinsicSize; }
+        @Override public int getIntrinsicHeight() { return intrinsicSize; }
 
         @Override
         public void draw(Canvas canvas) {
