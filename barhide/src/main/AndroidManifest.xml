@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools"
-    android:sharedUserId="android.uid.system">
-    <!-- sharedUserId="android.uid.system" — попытка максимум (по решению Ceyhun 2026-12-25).
-         Подпись совпадает с заводскими APK (см. keystore/README.md), но это обычный APK в
-         /data/app, а не системное приложение в /system — PackageManager на чистом AOSP обычно
-         отказывает в установке именно по этой причине. Если первая же установка откажет —
-         убрать эту строку целиком и пересобрать, остальной код не зависит от неё. -->
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- sharedUserId="android.uid.system" пробовали 2026-12-25 — отказ при установке на
+         телефоне (Poco F6 Pro): UID android.uid.system там уже занят системным процессом
+         с другой подписью (телефон не эта магнитола, платформенный тестовый ключ с ним не
+         совпадает). Убрано. Подпись платформенным ключом (см. keystore/README.md) остаётся —
+         для сверки с заводскими APK самой магнитолы это может сработать иначе, чем на телефоне. -->
 
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
