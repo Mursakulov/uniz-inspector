@@ -425,7 +425,9 @@ public class MainActivity extends Activity {
         Button saveSelectedBtn = new Button(this);
         saveSelectedBtn.setAllCaps(false);
         saveSelectedBtn.setText(T.t("Сохранить/отправить", "Yadda saxla/göndər", "Save/Send"));
-        saveSelectedBtn.setTextSize(16);
+        // Крупнее (24.12.2026, по просьбе Ceyhun) — но без раздувания самой полосы: высоту строки
+        // и так задаёт эта кнопка (WRAP_CONTENT), запас по высоте у обычного Button есть.
+        saveSelectedBtn.setTextSize(18);
         saveSelectedBtn.setTextColor(Color.WHITE);
         saveSelectedBtn.setPadding(dp(10), 0, dp(10), 0);
         saveSelectedBtn.setBackground(volumetricButtonDrawable(UiStyle.STORAGE_CARD_COLOR));

@@ -143,6 +143,7 @@ public class FolderPickerActivity extends Activity {
         hereButton = new Button(this);
         hereButton.setText(T.t("Сохранить сюда", "Buraya saxla", "Save here"));
         hereButton.setAllCaps(false);
+        hereButton.setTextSize(18); // крупнее (24.12.2026, по просьбе Ceyhun)
         hereButton.setTextColor(Color.WHITE);
         hereButton.setTypeface(hereButton.getTypeface(), android.graphics.Typeface.BOLD);
         hereButton.setBackground(UiStyle.volumetricDrawable(UiStyle.STORAGE_CARD_COLOR, dp(14), dp(1)));
@@ -176,6 +177,7 @@ public class FolderPickerActivity extends Activity {
         Button cancel = new Button(this);
         cancel.setText(T.t("Отмена", "Ləğv et", "Cancel"));
         cancel.setAllCaps(false);
+        cancel.setTextSize(18); // крупнее (24.12.2026, по просьбе Ceyhun)
         cancel.setTextColor(Color.WHITE);
         cancel.setBackground(UiStyle.volumetricDrawable(UiStyle.SECONDARY_BUTTON_COLOR, dp(14), dp(1)));
         if (Build.VERSION.SDK_INT >= 21) cancel.setElevation(dp(4));
@@ -551,16 +553,8 @@ public class FolderPickerActivity extends Activity {
         final boolean granted = usbTreeUri != null;
         debugFile("buildUsbSafCard() вызван, granted=" + granted + " usbTreeUri=" + usbTreeUri);
         if (granted) dumpUsbRootListing();
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setGravity(Gravity.CENTER_HORIZONTAL);
-        int pad = dp(14);
-        card.setPadding(pad, pad, pad, pad);
-        card.setBackground(UiStyle.volumetricDrawable(UiStyle.STORAGE_CARD_COLOR, dp(14), dp(1)));
-        if (Build.VERSION.SDK_INT >= 21) card.setElevation(dp(4));
-        card.setClickable(true);
-        card.setFocusable(true);
-        card.setOnClickListener(new View.OnClickListener() {
+
+        View card = buildStorageCardShell(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 if (granted) enterDocRoot();
@@ -568,37 +562,16 @@ public class FolderPickerActivity extends Activity {
             }
         });
 
-        ImageView icon = new ImageView(this);
-        icon.setImageResource(R.drawable.ic_storage_usb);
-        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dp(28));
-        iconLp.gravity = Gravity.CENTER_HORIZONTAL;
-        card.addView(icon, iconLp);
-
-        TextView label = new TextView(this);
-        label.setText(rootShortLabel(null));
-        label.setTextColor(Color.WHITE);
-        label.setTypeface(label.getTypeface(), android.graphics.Typeface.BOLD);
-        label.setTextSize(16);
-        label.setGravity(Gravity.CENTER);
-        label.setPadding(0, dp(4), 0, 0);
-        card.addView(label);
-
-        TextView sub = new TextView(this);
+        String sub;
         if (granted) {
             long free = usbFreeBytes();
-            sub.setText(free >= 0
+            sub = free >= 0
                     ? String.format(T.t("%1$s свободно", "Boş yer: %1$s", "%1$s free"), fmtSize(free))
-                    : T.t("USB", "USB", "USB")); // не удалось узнать объём — заглушка как раньше
+                    : T.t("USB", "USB", "USB"); // не удалось узнать объём — заглушка как раньше
         } else {
-            sub.setText(T.t("Нажмите для доступа", "Giriş üçün toxunun", "Tap for access"));
+            sub = T.t("Нажмите для доступа", "Giriş üçün toxunun", "Tap for access");
         }
-        sub.setTextColor(Color.argb(220, 255, 255, 255));
-        sub.setTextSize(13);
-        sub.setGravity(Gravity.CENTER);
-        card.addView(sub);
-
+        fillStorageCard((LinearLayout) card, R.drawable.ic_storage_usb, rootShortLabel(null), sub);
         return card;
     }
 
@@ -725,47 +698,69 @@ public class FolderPickerActivity extends Activity {
     }
 
     private View buildRootCard(final File r) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setGravity(Gravity.CENTER_HORIZONTAL);
-        int pad = dp(14);
-        card.setPadding(pad, pad, pad, pad);
-        card.setBackground(UiStyle.volumetricDrawable(UiStyle.STORAGE_CARD_COLOR, dp(14), dp(1)));
-        if (Build.VERSION.SDK_INT >= 21) card.setElevation(dp(4));
-        card.setClickable(true);
-        card.setFocusable(true);
-        card.setOnClickListener(new View.OnClickListener() {
+        View card = buildStorageCardShell(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 showDir(r);
             }
         });
+        fillStorageCard((LinearLayout) card,
+                isPrimaryRoot(r) ? R.drawable.ic_storage_internal : R.drawable.ic_storage_usb,
+                rootShortLabel(r),
+                String.format(T.t("%1$s свободно", "Boş yer: %1$s", "%1$s free"), fmtSize(r.getFreeSpace())));
+        return card;
+    }
 
+    /** Общий каркас карточки тома (память/флешка) — общий для buildRootCard и buildUsbSafCard,
+     *  вынесен (24.12.2026) вместе с переходом иконка+текст с вертикальной раскладки на
+     *  горизонтальную (иконка слева, текст справа), чтобы не дублировать код дважды. */
+    private View buildStorageCardShell(View.OnClickListener onClick) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        int padH = dp(14);
+        int padV = dp(10);
+        card.setPadding(padH, padV, padH, padV);
+        card.setBackground(UiStyle.volumetricDrawable(UiStyle.STORAGE_CARD_COLOR, dp(14), dp(1)));
+        if (Build.VERSION.SDK_INT >= 21) card.setElevation(dp(4));
+        card.setClickable(true);
+        card.setFocusable(true);
+        card.setOnClickListener(onClick);
+        return card;
+    }
+
+    /** Иконка слева + столбец (название/объём) справа, оба крупнее прежнего (24.12.2026, по
+     *  просьбе Ceyhun — "иконку и надписи побольше, насколько позволяет высота плашек"). Раскладка
+     *  горизонтальная ниже, чем была вертикальная (icon+label+sub друг под другом), поэтому запас
+     *  по высоте для увеличения есть, карточка в итоге даже компактнее по вертикали. */
+    private void fillStorageCard(LinearLayout card, int iconRes, String labelText, String subText) {
         ImageView icon = new ImageView(this);
-        icon.setImageResource(isPrimaryRoot(r) ? R.drawable.ic_storage_internal : R.drawable.ic_storage_usb);
+        icon.setImageResource(iconRes);
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dp(28));
-        iconLp.gravity = Gravity.CENTER_HORIZONTAL;
+        int iconSize = dp(40);
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(iconSize, iconSize);
+        iconLp.rightMargin = dp(12);
         card.addView(icon, iconLp);
 
+        LinearLayout textCol = new LinearLayout(this);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams textColLp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        card.addView(textCol, textColLp);
+
         TextView label = new TextView(this);
-        label.setText(rootShortLabel(r));
+        label.setText(labelText);
         label.setTextColor(Color.WHITE);
         label.setTypeface(label.getTypeface(), android.graphics.Typeface.BOLD);
-        label.setTextSize(16);
-        label.setGravity(Gravity.CENTER);
-        label.setPadding(0, dp(4), 0, 0);
-        card.addView(label);
+        label.setTextSize(19);
+        textCol.addView(label);
 
         TextView sub = new TextView(this);
-        sub.setText(String.format(T.t("%1$s свободно", "Boş yer: %1$s", "%1$s free"), fmtSize(r.getFreeSpace())));
+        sub.setText(subText);
         sub.setTextColor(Color.argb(220, 255, 255, 255));
-        sub.setTextSize(13);
-        sub.setGravity(Gravity.CENTER);
-        card.addView(sub);
-
-        return card;
+        sub.setTextSize(15);
+        sub.setPadding(0, dp(2), 0, 0);
+        textCol.addView(sub);
     }
 
     private void showDir(File dir) {

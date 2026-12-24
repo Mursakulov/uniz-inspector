@@ -104,7 +104,7 @@ public class SendToPhoneActivity extends Activity {
         page.addView(title, matchWrap());
 
         statusView = new TextView(this);
-        statusView.setTextSize(16);
+        statusView.setTextSize(20); // крупнее (24.12.2026, по просьбе Ceyhun)
         statusView.setGravity(Gravity.CENTER_HORIZONTAL);
         statusView.setPadding(0, dp(8), 0, dp(12));
         page.addView(statusView, matchWrap());

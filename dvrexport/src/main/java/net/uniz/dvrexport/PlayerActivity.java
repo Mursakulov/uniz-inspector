@@ -3,12 +3,8 @@ package net.uniz.dvrexport;
 import android.app.Activity;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.ColorFilter;
 import android.graphics.Paint;
 import android.graphics.Path;
-import android.graphics.PixelFormat;
-import android.graphics.Rect;
-import android.graphics.drawable.Drawable;
 import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Bundle;
@@ -20,7 +16,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.FrameLayout;
-import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
@@ -69,7 +64,7 @@ public class PlayerActivity extends Activity {
     private TextView title;
     private VideoView video;
     private LinearLayout controlsBar;
-    private ImageButton playPauseBtn;
+    private PlayPauseButton playPauseBtn;
     private SeekBar seekBar;
     private TextView timeText;
     private boolean userIsSeeking = false;
@@ -152,21 +147,14 @@ public class PlayerActivity extends Activity {
         controlsBar.setPadding(cbPad, cbPad, cbPad, cbPad);
         controlsBar.setVisibility(View.GONE); // появится после onPrepared()
 
-        // ImageButton вместо Button (24.12.2026) — у TextView/Button компаунд-драйвабл всегда
-        // прижимается к краю отступа независимо от gravity (центрируется только текст), поэтому
-        // иконка play/pause упорно рисовалась у левого края, а не по центру кнопки. У ImageView/
-        // ImageButton своя картинка центрируется штатно через ScaleType.
-        playPauseBtn = new ImageButton(this);
-        // Убраны фон и padding (24.12.2026) — у стандартного фона ImageButton/Button свой
-        // встроенный padding, который на разных прошивках/темах бывает НЕ симметричным
-        // слева/справа (из-за тени и т.п.), из-за чего ScaleType.CENTER центрирует картинку не
-        // по видимому центру кнопки, а по центру "окна" за вычетом этого padding — отсюда и
-        // сдвиг треугольника/полосок паузы вправо/влево, который заметил Ceyhun. Без фона и с
-        // явным нулевым padding у кнопки остаётся только сама иконка, и центр гарантированно
-        // совпадает с геометрическим центром 56dp-квадрата.
-        playPauseBtn.setBackground(null);
-        playPauseBtn.setPadding(0, 0, 0, 0);
-        playPauseBtn.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+        // Было: Button с compound-drawable (прижимался к краю), потом ImageButton+ScaleType.CENTER
+        // (24.12.2026) — но на этой урезанной прошивке (уже ловили на ней отсутствующие стандартные
+        // методы типа getStorageVolume(Uri)) штатное центрирование ImageView тоже повело себя
+        // непредсказуемо: иконка то пропадала совсем (b151), то всё ещё не появлялась (b152).
+        // Вместо того чтобы и дальше гадать про внутренности ImageView на этой прошивке — простой
+        // View с собственным onDraw(), который сам берёт getWidth()/getHeight() и рисует фигуру
+        // ровно по центру — без Drawable/ScaleType/intrinsic-size посредников вообще.
+        playPauseBtn = new PlayPauseButton(this);
         setPlayPauseIcon(true);
         playPauseBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -367,90 +355,63 @@ public class PlayerActivity extends Activity {
      * через ScaleType.CENTER, без этих костылей.
      */
     private void setPlayPauseIcon(boolean playing) {
-        int size = (int) (34 * getResources().getDisplayMetrics().density);
-        // intrinsic-размер иконки объявлен в самом Drawable (см. ниже) — ручной setBounds() здесь
-        // больше не нужен и даже вреден: без объявленного intrinsic-размера ScaleType.CENTER на
-        // ImageView считает (vwidth-dwidth)/2 с dwidth=-1 (значение по умолчанию у Drawable) и
-        // получает ОТРИЦАТЕЛЬНУЮ ширину прямоугольника — иконка просто переставала рисоваться
-        // (баг, который поймал Ceyhun 24.12.2026 на b151 — кнопка "исчезла"). Теперь ImageView сам
-        // корректно центрирует square-иконку внутри кнопки, какой бы формы (квадрат/прямоугольник)
-        // кнопка ни была.
-        Drawable icon = new PlayPauseDrawable(playing, Color.BLACK, size);
-        playPauseBtn.setImageDrawable(icon);
+        playPauseBtn.setPlaying(playing);
     }
 
-    /** Рисует треугольник (play) или два прямоугольника (pause) напрямую через Canvas — размер
-     *  подгоняется под getBounds() в момент отрисовки, без растяжения готовой картинки, поэтому
-     *  контур всегда чёткий на любом экране/плотности пикселей. Иконка всегда square (сторона —
-     *  intrinsicSize), а центрирует её внутри кнопки (квадратной или прямоугольной) сам ImageView
-     *  через ScaleType.CENTER, т.к. ниже объявлен настоящий intrinsic-размер. */
-    private static final class PlayPauseDrawable extends Drawable {
-        private final boolean playing;
-        private final int intrinsicSize;
+    /** Кнопка play/pause как обычный View с собственным onDraw() — без Drawable/ImageView/
+     *  ScaleType посредников (те на этой урезанной прошивке вели себя непредсказуемо: иконка то
+     *  пропадала совсем (b151), то не появлялась вовсе (b152), хотя логика их настройки выглядела
+     *  правильно — похоже, сама урезанная реализация ImageView.configureBounds() здесь нестандартна,
+     *  как и отсутствующий getStorageVolume(Uri) в другом месте прошивки). Здесь же центр всегда
+     *  берётся напрямую из getWidth()/getHeight() самой кнопки в момент отрисовки — никаких
+     *  промежуточных размеров/матриц/bounds, которым можно было бы не доверять. */
+    private static final class PlayPauseButton extends View {
+        private boolean playing = true;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-        PlayPauseDrawable(boolean playing, int color, int intrinsicSize) {
-            this.playing = playing;
-            this.intrinsicSize = intrinsicSize;
-            paint.setColor(color);
+        PlayPauseButton(android.content.Context ctx) {
+            super(ctx);
+            paint.setColor(Color.BLACK);
             paint.setStyle(Paint.Style.FILL);
         }
 
-        @Override public int getIntrinsicWidth() { return intrinsicSize; }
-        @Override public int getIntrinsicHeight() { return intrinsicSize; }
+        void setPlaying(boolean playing) {
+            this.playing = playing;
+            invalidate();
+        }
 
         @Override
-        public void draw(Canvas canvas) {
-            Rect b = getBounds();
-            float w = b.width();
-            float h = b.height();
-            float cx = b.exactCenterX();
-            float cy = b.exactCenterY();
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = getWidth();
+            float h = getHeight();
+            float cx = w / 2f;
+            float cy = h / 2f;
+            // Размер фигуры — доля от меньшей стороны кнопки, чтобы она не "разъезжалась" при
+            // прямоугольной (не квадратной) форме кнопки.
+            float unit = Math.min(w, h);
             if (playing) {
-                float barW = w * 0.22f;
-                float gap = w * 0.16f;
-                float top = cy - h * 0.38f;
-                float bottom = cy + h * 0.38f;
+                float barW = unit * 0.22f;
+                float gap = unit * 0.16f;
+                float top = cy - unit * 0.38f;
+                float bottom = cy + unit * 0.38f;
                 float left1 = cx - gap / 2f - barW;
                 float left2 = cx + gap / 2f;
                 canvas.drawRect(left1, top, left1 + barW, bottom, paint);
                 canvas.drawRect(left2, top, left2 + barW, bottom, paint);
             } else {
-                // Было: центрирование по центроиду треугольника — но центроид правостороннего
-                // треугольника всегда ближе к плоской (левой) стороне, чем к острию, поэтому
-                // подгонка центроида к центру квадрата каждый раз перебрасывала саму фигуру
-                // (и особенно остриё) заметно правее видимого центра — это и заметил Ceyhun
-                // (24.12.2026, "треугольник смещён правее чем нужно"). Заменено на простое
-                // центрирование по ограничивающему прямоугольнику (симметричные отступы слева и
-                // справа) — так фигура выглядит центрированной визуально, как и ожидается.
-                float half = w * 0.32f;
-                float top = cy - h * 0.34f;
-                float bottom = cy + h * 0.34f;
+                float half = unit * 0.32f;
+                float top = cy - unit * 0.34f;
+                float bottom = cy + unit * 0.34f;
                 float left = cx - half;
                 float right = cx + half;
-                float mid = cy;
                 Path path = new Path();
                 path.moveTo(left, top);
                 path.lineTo(left, bottom);
-                path.lineTo(right, mid);
+                path.lineTo(right, cy);
                 path.close();
                 canvas.drawPath(path, paint);
             }
-        }
-
-        @Override
-        public void setAlpha(int alpha) {
-            paint.setAlpha(alpha);
-        }
-
-        @Override
-        public void setColorFilter(ColorFilter colorFilter) {
-            paint.setColorFilter(colorFilter);
-        }
-
-        @Override
-        public int getOpacity() {
-            return PixelFormat.TRANSLUCENT;
         }
     }
 
