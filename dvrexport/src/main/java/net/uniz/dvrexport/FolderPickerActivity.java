@@ -256,7 +256,64 @@ public class FolderPickerActivity extends Activity {
                 .setTitle("Диагностика флешки (временно)")
                 .setView(tv)
                 .setPositiveButton("OK", null)
+                .setNeutralButton("Запросить доступ (SAF)", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface dialog, int which) {
+                        requestSafAccessToRemovableVolume();
+                    }
+                })
                 .show();
+    }
+
+    private static final int REQ_SAF_ACCESS = 4242;
+
+    /**
+     * ВРЕМЕННО (24.12.2026): отдельная, более узкая проверка, чем общий SAF-chooser
+     * ("открыть/поделиться файлом"), про который уже было известно, что он на этой
+     * магнитоле бросает на домашний экран (см. класс-комментарий вверху файла). Здесь —
+     * именно разовый системный запрос доступа К ТОМУ через
+     * StorageVolume.createAccessIntent(), а не общий chooser. Раньше не проверялось,
+     * падает ли конкретно этот экран так же — тест покажет прямо здесь, в машине.
+     */
+    private void requestSafAccessToRemovableVolume() {
+        if (Build.VERSION.SDK_INT < 26) {
+            Toast.makeText(this, "SDK " + Build.VERSION.SDK_INT + " < 26 — createAccessIntent() недоступен", Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            StorageManager sm = (StorageManager) getSystemService(Context.STORAGE_SERVICE);
+            StorageVolume target = null;
+            for (StorageVolume v : sm.getStorageVolumes()) {
+                if (!v.isPrimary()) {
+                    target = v;
+                    break;
+                }
+            }
+            if (target == null) {
+                Toast.makeText(this, "Съёмный том не найден через getStorageVolumes()", Toast.LENGTH_LONG).show();
+                return;
+            }
+            Intent intent = target.createAccessIntent(null);
+            if (intent == null) {
+                Toast.makeText(this, "createAccessIntent() вернул null", Toast.LENGTH_LONG).show();
+                return;
+            }
+            startActivityForResult(intent, REQ_SAF_ACCESS);
+        } catch (Throwable t) {
+            Toast.makeText(this, "Ошибка: " + t, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_SAF_ACCESS) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                Toast.makeText(this, "SAF дал доступ: " + data.getData(), Toast.LENGTH_LONG).show();
+            } else {
+                Toast.makeText(this, "SAF вернулся: resultCode=" + resultCode + " (data=" + data + ")", Toast.LENGTH_LONG).show();
+            }
+        }
     }
 
     private void buildRoots() {
