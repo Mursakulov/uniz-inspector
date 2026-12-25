@@ -27,6 +27,14 @@ import android.util.Log;
  * добавился — это зависший оверлей, а не мёртвый сервис, и перезапускаем его принудительно
  * (stop+start, а не просто startService — иначе система просто дошлёт onStartCommand в тот же
  * зависший процесс, не вызывая onCreate()/addOverlayView() заново).
+ *
+ * 2026-12-26: `AlarmManager.setRepeating()` с RTC_WAKEUP — НЕТОЧНЫЙ таймер. Начиная с Android 6
+ * (Doze) система сама батчит и откладывает именно такие повторяющиеся неточные будильники при
+ * долгом простое экрана/системы — то есть ровно в сценарии "машина простояла несколько часов",
+ * когда вотчдог нужен больше всего, он мог срабатывать значительно реже, чем раз в минуту, или
+ * не срабатывать вовсе. Переходим на самоперезаводящуюся цепочку `setExactAndAllowWhileIdle()` —
+ * это единственный штатный способ для обычного (не ровно system) приложения получать будильники
+ * даже в глубоком простое; каждое срабатывание само взводит следующее.
  */
 public class WatchdogReceiver extends BroadcastReceiver {
 
@@ -42,22 +50,26 @@ public class WatchdogReceiver extends BroadcastReceiver {
         boolean heartbeatStale = lastHeartbeat == 0L
                 || (now - lastHeartbeat) > Constants.WATCHDOG_STALE_THRESHOLD_MS;
         if (heartbeatStale) {
+            Log.i(TAG, "heartbeat устарел или отсутствует — перезапуск сервиса");
             BootReceiver.startService(context);
-            return;
+        } else {
+            long serviceStartedAt = prefs.getLong(Constants.PREF_SERVICE_STARTED_AT, 0L);
+            long overlayAddedAt = prefs.getLong(Constants.PREF_OVERLAY_ADDED_AT, 0L);
+            boolean overlayStuck = serviceStartedAt > 0L
+                    && (now - serviceStartedAt) > Constants.WATCHDOG_OVERLAY_GRACE_MS
+                    && overlayAddedAt < serviceStartedAt;
+            if (overlayStuck) {
+                Log.w(TAG, "сервис жив, но оверлей не добавлен дольше "
+                        + Constants.WATCHDOG_OVERLAY_GRACE_MS + "мс после своего старта — "
+                        + "принудительный перезапуск сервиса");
+                context.stopService(new Intent(context, ForegroundWatcherService.class));
+                BootReceiver.startService(context);
+            }
         }
 
-        long serviceStartedAt = prefs.getLong(Constants.PREF_SERVICE_STARTED_AT, 0L);
-        long overlayAddedAt = prefs.getLong(Constants.PREF_OVERLAY_ADDED_AT, 0L);
-        boolean overlayStuck = serviceStartedAt > 0L
-                && (now - serviceStartedAt) > Constants.WATCHDOG_OVERLAY_GRACE_MS
-                && overlayAddedAt < serviceStartedAt;
-        if (overlayStuck) {
-            Log.w(TAG, "сервис жив, но оверлей не добавлен дольше "
-                    + Constants.WATCHDOG_OVERLAY_GRACE_MS + "мс после своего старта — "
-                    + "принудительный перезапуск сервиса");
-            context.stopService(new Intent(context, ForegroundWatcherService.class));
-            BootReceiver.startService(context);
-        }
+        // Самоперезавод: что бы ни случилось выше, следующая проверка всё равно должна быть
+        // назначена — иначе цепочка просто оборвётся после первого же срабатывания.
+        scheduleRepeating(context);
     }
 
     static void scheduleRepeating(Context context) {
@@ -69,6 +81,12 @@ public class WatchdogReceiver extends BroadcastReceiver {
                 | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
         PendingIntent pendingIntent = PendingIntent.getBroadcast(context, 0, intent, flags);
         long triggerAt = System.currentTimeMillis() + Constants.WATCHDOG_INTERVAL_MS;
-        am.setRepeating(AlarmManager.RTC_WAKEUP, triggerAt, Constants.WATCHDOG_INTERVAL_MS, pendingIntent);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent);
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
+            am.setExact(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent);
+        } else {
+            am.set(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent);
+        }
     }
 }
