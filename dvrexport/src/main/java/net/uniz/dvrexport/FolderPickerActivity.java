@@ -2,8 +2,10 @@ package net.uniz.dvrexport;
 
 import android.app.Activity;
 import android.app.usage.StorageStatsManager;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.UriPermission;
 import android.database.Cursor;
@@ -88,6 +90,44 @@ public class FolderPickerActivity extends Activity {
     private final List<Uri> docStack = new ArrayList<>();
     private final List<String> docNameStack = new ArrayList<>();
     private List<DocEntry> shownDocDirs;
+
+    /** Живое обновление списка томов при подключении/извлечении флешки (25.12.2026, по просьбе
+     *  Ceyhun — раньше список строился один раз в onCreate(), и подключённая флешка появлялась
+     *  только после выхода с этого экрана и повторного входа). "Штатный" андроидовский способ —
+     *  broadcast по ACTION_MEDIA_*, а не постоянный опрос по таймеру. Обновляем список, только
+     *  если сейчас открыт список корней (а не папка внутри тома), иначе не трогаем то, что
+     *  пользователь уже просматривает. */
+    private final BroadcastReceiver mediaReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (atRootList && !docMode) {
+                buildRoots();
+                buildRootCards();
+            }
+        }
+    };
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        IntentFilter filter = new IntentFilter();
+        filter.addAction(Intent.ACTION_MEDIA_MOUNTED);
+        filter.addAction(Intent.ACTION_MEDIA_UNMOUNTED);
+        filter.addAction(Intent.ACTION_MEDIA_REMOVED);
+        filter.addAction(Intent.ACTION_MEDIA_EJECT);
+        filter.addAction(Intent.ACTION_MEDIA_BAD_REMOVAL);
+        filter.addDataScheme("file");
+        registerReceiver(mediaReceiver, filter);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        try {
+            unregisterReceiver(mediaReceiver);
+        } catch (Throwable ignore) {
+        }
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
