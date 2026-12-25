@@ -54,8 +54,12 @@ public class MainActivity extends Activity {
         buildUi(); // перерисовать статус разрешений после возврата из настроек
     }
 
+    private static final String TAG = "BarHideMain";
+
     private void buildUi() {
         int lang = getLanguage();
+        android.util.Log.i(TAG, "buildUi: overlay=" + hasOverlayPermission()
+                + " usageAccess=" + hasUsageAccess() + " myUid=" + Process.myUid());
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
