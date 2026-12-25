@@ -189,6 +189,27 @@ public class MainActivity extends Activity {
         return true; // до API 23 разрешение выдавалось при установке
     }
 
+    /**
+     * 2026-12-26: живой случай в машине — в системном экране "Usage access" тумблер нашего
+     * приложения уже стоял включённым ("Allowed"), а наш собственный индикатор [+]/[-] всё равно
+     * показывал "-". Просто зайти в этот системный экран и выйти ничего не меняя — и индикатор
+     * сам стал "+". Причина: у AppOpsManager есть не два, а три состояния — MODE_ALLOWED,
+     * MODE_IGNORED (запрещено) и MODE_DEFAULT ("смотри системное значение по умолчанию"). Для
+     * системно-подписанных/привилегированных приложений (как эта сборка — sharedUserId=
+     * android.uid.system) доступ реально может действовать через MODE_DEFAULT ещё до того, как
+     * запись явно зафиксируется как MODE_ALLOWED — сам системный экран настроек, судя по всему,
+     * и "фиксирует" её при открытии. Раньше сравнивали строго с MODE_ALLOWED, из-за чего
+     * индикатор врал в сторону "не выдано", хотя слежение за передним приложением
+     * (UsageStatsManager.queryEvents) уже реально работало.
+     *
+     * MODE_DEFAULT трактуем как "выдано" ТОЛЬКО когда реально работаем под android.uid.system
+     * (сборка car, Process.myUid() == SYSTEM_UID) — именно для таких привилегированных процессов
+     * MODE_DEFAULT фактически означает доступ. На обычной (phone-TEST) сборке без системных
+     * прав MODE_DEFAULT для этого app-op'а как раз и означает "не выдано" (система там падает на
+     * проверку обычного разрешения, которого у непривилегированного приложения нет) — там
+     * по-прежнему нужен строгий MODE_ALLOWED, иначе диагностический экран перестанет замечать
+     * реально не выданное разрешение на телефоне.
+     */
     private boolean hasUsageAccess() {
         AppOpsManager appOps = (AppOpsManager) getSystemService(APP_OPS_SERVICE);
         if (appOps == null) return false;
@@ -200,6 +221,8 @@ public class MainActivity extends Activity {
             mode = appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS,
                     Process.myUid(), getPackageName());
         }
-        return mode == AppOpsManager.MODE_ALLOWED;
+        if (mode == AppOpsManager.MODE_ALLOWED) return true;
+        boolean isSystemUid = Process.myUid() == Process.SYSTEM_UID;
+        return isSystemUid && mode == AppOpsManager.MODE_DEFAULT;
     }
 }
