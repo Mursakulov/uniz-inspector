@@ -15,7 +15,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
-import android.text.format.DateFormat;
+import android.provider.Settings;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -202,9 +202,25 @@ public class ForegroundWatcherService extends Service {
         return mode == Configuration.UI_MODE_NIGHT_YES;
     }
 
+    /**
+     * ВАЖНО (найдено 2026-12-25, живой баг в машине: часы показывали "02:44 PM" вместо "14:44"):
+     * родные часы (com.chinatsp.custom.widget.Clock) определяют 24ч/12ч НЕ через стандартный
+     * android.text.format.DateFormat.is24HourFormat() — тот при пустом/неустановленном системном
+     * значении TIME_12_24 откатывается на формат ПО ЛОКАЛИ (en -> 12ч). Родной виджет читает
+     * сырую Settings.System строку сам и по умолчанию (пусто/что угодно кроме "12") считает,
+     * что формат 24-часовой:
+     *   isTimeStyle24H() { return !"12".equals(Settings.System.getString(cr, "time_12_24")); }
+     * На этой магнитоле TIME_12_24, судя по всему, не выставлен явно, поэтому стандартный API и
+     * родной виджет расходятся. Повторяем точно ту же проверку, а не DateFormat.is24HourFormat().
+     */
+    private boolean isTimeStyle24H() {
+        String value = Settings.System.getString(getContentResolver(), Settings.System.TIME_12_24);
+        return !"12".equals(value);
+    }
+
     private void updateClockText() {
         if (clockView == null) return;
-        String pattern = DateFormat.is24HourFormat(this) ? "HH:mm" : "hh:mm a";
+        String pattern = isTimeStyle24H() ? "HH:mm" : "hh:mm a";
         // Примечание: 24-часовой формат ("HH:mm") совпадает с заводским пиксель-в-пиксель.
         // 12-часовой у заводских часов устроен иначе (AM/PM маркер перед временем, своя
         // логика переноса) — здесь упрощённый аналог, не сверен вживую.
