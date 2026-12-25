@@ -74,6 +74,24 @@ jobs:
               echo "::warning::icon PNG metadata did not survive aapt2 packaging in $A (non-critical, other markers present)"
             fi
           done
+      - name: Verify barhide authorship/easter-egg markers survived packaging
+        run: |
+          set -e
+          check() {
+            if eval "$2"; then echo "ok: $1"; else echo "::error::missing: $1"; exit 1; fi
+          }
+          for A in out/UniZBarHide-*.apk; do
+            echo "--- checking $A ---"
+            check "code (dex)"            "unzip -p $A 'classes*.dex' | grep -aq 'vicdan'"
+            check "about.html comment"    "unzip -p $A assets/about.html | grep -aq 'vicdan'"
+            check "README asset"          "unzip -p $A assets/README_for_you.txt | grep -aq 'vicdan'"
+            check "manifest meta-data"    "unzip -p $A AndroidManifest.xml | tr -d '\\000' | grep -aq 'barhide.pasxalka'"
+            if unzip -p $A $(unzip -l $A | grep -oE '[^ ]+\.png' | grep mipmap | head -1) 2>/dev/null | grep -aq 'vicdan'; then
+              echo "ok: icon PNG metadata"
+            else
+              echo "::warning::icon PNG metadata did not survive aapt2 packaging in $A (non-critical, other markers present)"
+            fi
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: UniZInspector-apk

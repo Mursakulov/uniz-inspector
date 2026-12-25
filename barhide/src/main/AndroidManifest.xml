@@ -27,6 +27,13 @@
             android:name="barhide.author"
             android:value="Ceyhun Mursakulov" />
 
+        <meta-data
+            android:name="barhide.pasxalka.ru"
+            android:value="Ты нашёл пасхалку. А теперь найди совесть и перестань продавать бесплатное через личку." />
+        <meta-data
+            android:name="barhide.pasxalka.az"
+            android:value="Pasxalkanı tapdın. İndi bir də vicdanını tap — pulsuz olanı şəxsi mesajla satmağı dayandır." />
+
         <activity
             android:name=".MainActivity"
             android:exported="true">

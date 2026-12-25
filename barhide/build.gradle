@@ -28,11 +28,14 @@ android {
         minSdk 21
         // Та же логика, что и у остальных модулей: магнитола — Android 9 (SDK 28).
         targetSdk 28
-        versionCode 10
+        versionCode 11
         versionName '0.3'
 
         buildConfigField "String", "BUILD_NUMBER",
                 "\"" + (System.getenv("GITHUB_RUN_NUMBER") ?: "local") + "\""
+
+        buildConfigField "String", "PASXALKA_EN",
+                "\"You found the easter egg. Now find your conscience and stop selling free stuff via DM.\""
     }
 
     buildFeatures {
