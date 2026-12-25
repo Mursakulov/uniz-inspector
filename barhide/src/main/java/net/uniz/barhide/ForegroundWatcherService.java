@@ -61,6 +61,9 @@ public class ForegroundWatcherService extends Service {
     private boolean isBarHidden;
     private boolean showTimerActive;
 
+    private final TaskStackWatcher taskStackWatcher = new TaskStackWatcher();
+    private boolean eventDrivenActive;
+
     private final Runnable clockTickRunnable = new Runnable() {
         @Override
         public void run() {
@@ -74,7 +77,10 @@ public class ForegroundWatcherService extends Service {
         public void run() {
             pollForeground();
             writeHeartbeat();
-            handler.postDelayed(this, Constants.FOREGROUND_POLL_INTERVAL_MS);
+            long interval = eventDrivenActive
+                    ? Constants.FOREGROUND_POLL_FALLBACK_INTERVAL_MS
+                    : Constants.FOREGROUND_POLL_INTERVAL_MS;
+            handler.postDelayed(this, interval);
         }
     };
 
@@ -106,6 +112,11 @@ public class ForegroundWatcherService extends Service {
         lastForegroundPackage = initial;
         hideBarNow(); // спрятать сразу при старте, без ожидания первого тапа
 
+        // Пробуем событийный режим (см. TaskStackWatcher) — на обычном приложении без системных
+        // прав ожидаемо не получится, start() тогда просто вернёт false, и ниже продолжаем
+        // работать через обычный опрос (interval см. foregroundPollRunnable).
+        eventDrivenActive = taskStackWatcher.start(() -> handler.post(this::pollForeground));
+
         handler.post(clockTickRunnable);
         handler.post(foregroundPollRunnable);
     }
@@ -123,6 +134,7 @@ public class ForegroundWatcherService extends Service {
     @Override
     public void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        taskStackWatcher.stop();
         if (windowManager != null && overlayRoot != null && overlayAdded) {
             try {
                 windowManager.removeView(overlayRoot);
