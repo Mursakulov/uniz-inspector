@@ -46,7 +46,11 @@ jobs:
           cp dvrexport/build/outputs/apk/car/debug/dvrexport-car-debug.apk "out/UniZDvrExport-v$DVR_VER-b${{ github.run_number }}.apk"
           cp dvrexport/build/outputs/apk/dev/debug/dvrexport-dev-debug.apk "out/UniZDvrExport-dev-v$DVR_VER-b${{ github.run_number }}.apk"
           cp dvrtest/build/outputs/apk/debug/dvrtest-debug.apk "out/UniZDvrTest-v$TEST_VER-b${{ github.run_number }}.apk"
-          cp barhide/build/outputs/apk/debug/barhide-debug.apk "out/UniZBarHide-v$BARHIDE_VER-b${{ github.run_number }}.apk"
+          # barhide теперь тоже две сборки (см. flavorDimensions в barhide/build.gradle):
+          #  - car: боевая, для магнитолы — sharedUserId="android.uid.system"
+          #  - phone: тест на телефоне, НЕ боевая — без sharedUserId, явно помечена -TEST
+          cp barhide/build/outputs/apk/car/debug/barhide-car-debug.apk "out/UniZBarHide-v$BARHIDE_VER-b${{ github.run_number }}.apk"
+          cp barhide/build/outputs/apk/phone/debug/barhide-phone-debug.apk "out/UniZBarHide-TEST-v$BARHIDE_VER-b${{ github.run_number }}.apk"
           ls -l out
           APKSIGNER="$ANDROID_HOME"/build-tools/$(ls "$ANDROID_HOME"/build-tools | sort -V | tail -1)/apksigner
           for f in out/*.apk; do

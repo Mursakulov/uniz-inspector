@@ -7,9 +7,12 @@ android {
     compileSdk 34
 
     // Та же платформенная подпись, что и у dvrexport — см. keystore/README.md.
-    // versionCode 3 / 0.3 — "оптимистичная" сборка для магнитолы: sharedUserId="android.uid.system"
-    // возвращён в манифест (на телефоне не встал, на магнитоле шанс есть — см. комментарий там же).
-    // Если на магнитоле тоже откажет — следующая сборка снова без sharedUserId (как v0.2 на телефоне).
+    // Два варианта сборки (как у dvrexport car/dev), один CI-прогон собирает оба:
+    //  - car (боевая, для магнитолы): sharedUserId="android.uid.system" — подтверждено
+    //    2026-12-25, оба разрешения (overlay, usage access) выдаются автоматически.
+    //  - phone (тест на телефоне, НЕ боевая): без sharedUserId — иначе установка отказывает
+    //    (UID system уже занят телефонной системой с другой подписью); явно помечена -TEST
+    //    в имени файла и в versionName, чтобы не перепутать с боевой.
     signingConfigs {
         platform {
             storeFile file("../keystore/aosp-platform-testkey.p12")
@@ -25,7 +28,7 @@ android {
         minSdk 21
         // Та же логика, что и у остальных модулей: магнитола — Android 9 (SDK 28).
         targetSdk 28
-        versionCode 9
+        versionCode 10
         versionName '0.3'
 
         buildConfigField "String", "BUILD_NUMBER",
@@ -34,6 +37,18 @@ android {
 
     buildFeatures {
         buildConfig true
+    }
+
+    flavorDimensions = ["target"]
+    productFlavors {
+        car {
+            dimension "target"
+            // sharedUserId добавляется только здесь — см. src/car/AndroidManifest.xml
+        }
+        phone {
+            dimension "target"
+            versionNameSuffix "-TEST"
+        }
     }
 
     buildTypes {

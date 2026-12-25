@@ -1,11 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <!-- 2026-12-25: временно без sharedUserId="android.uid.system" — это разовая "пессимистичная"
-         сборка специально для теста на телефоне (Poco F6 Pro), чтобы проверить, показывается ли
-         кнопка "Открыть доступ к данным об использовании" на обычном (не системном) приложении —
-         на машине оба разрешения выдались сами, на телефоне такого автогранта не будет.
-         sharedUserId вернуть перед следующей сборкой для машины. -->
+    <!-- 2026-12-25: sharedUserId="android.uid.system" больше не здесь — он добавляется только
+         для flavor "car" через src/car/AndroidManifest.xml (см. build.gradle). Этот (основной)
+         манифест — общий для обоих flavor'ов, используется как есть для "phone" (тестовая
+         сборка для телефона, без системных прав, иначе установка отказывает). -->
 
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />

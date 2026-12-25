@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Добавка только для flavor "car": sharedUserId приходит сюда и мержится в основной манифест
+     (src/main/AndroidManifest.xml) только для этой сборки. Для "phone" этого файла нет вообще,
+     так что sharedUserId там не появляется. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sharedUserId="android.uid.system">
+</manifest>

@@ -3,11 +3,18 @@ package net.uniz.barhide;
 import android.app.Activity;
 import android.app.AppOpsManager;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Process;
 import android.provider.Settings;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
 import android.view.Gravity;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -16,8 +23,22 @@ import android.widget.TextView;
 /**
  * Нужна только для первой настройки (выдать разрешения один раз) — дальше приложение работает
  * само по себе через BootReceiver, открывать эту активность каждый раз не требуется.
+ *
+ * 2026-12-25: добавлены — переключатель языка (AZ по умолчанию, тап циклит AZ→RU→EN),
+ * крупный шрифт статусных строк/подсказки (на экране магнитолы мелкий текст было не разглядеть
+ * без лупы — живой репорт пользователя), цветные "+"/"-" (зелёный/красный) вместо прежнего
+ * пробела внутри скобок, и объединённая инструкция-подсказка снизу. Тексты утверждены с
+ * рецензентом-переводчиком — см. UiStrings.
  */
 public class MainActivity extends Activity {
+
+    private static final String PREF_LANGUAGE = "ui_language";
+
+    private static final int COLOR_GRANTED = Color.parseColor("#1B8A3A"); // зелёный
+    private static final int COLOR_MISSING = Color.parseColor("#C62828"); // красный
+
+    private static final float STATUS_TEXT_SIZE = 26f;
+    private static final float HINT_TEXT_SIZE = 22f;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -34,39 +55,50 @@ public class MainActivity extends Activity {
     }
 
     private void buildUi() {
+        int lang = getLanguage();
+
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(40, 40, 40, 40);
         root.setGravity(Gravity.CENTER_HORIZONTAL);
 
-        addStatusLine(root, "Оверлей (поверх других приложений)", hasOverlayPermission());
-        addStatusLine(root, "Доступ к данным об использовании", hasUsageAccess());
+        root.addView(buildLanguageSwitch(lang));
 
+        // Строка-статус и её кнопка идут парой одна за другой — видно, какая кнопка к какому
+        // разрешению относится, и подсказка "нажмите кнопку с таким же названием" ей соответствует.
+        addStatusLine(root, UiStrings.OVERLAY_STATUS[lang], hasOverlayPermission());
         if (!hasOverlayPermission()) {
             Button b = new Button(this);
-            b.setText("Открыть настройки оверлея");
+            b.setText(UiStrings.OVERLAY_BUTTON[lang]);
             b.setOnClickListener(v -> startActivity(new Intent(
                     Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                     Uri.parse("package:" + getPackageName()))));
             root.addView(b);
         }
 
+        addStatusLine(root, UiStrings.USAGE_STATUS[lang], hasUsageAccess());
         if (!hasUsageAccess()) {
             Button b = new Button(this);
-            b.setText("Открыть доступ к данным об использовании");
+            b.setText(UiStrings.USAGE_BUTTON[lang]);
             b.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)));
             root.addView(b);
         }
 
         Button restart = new Button(this);
-        restart.setText("Перезапустить сервис");
+        restart.setText(UiStrings.RESTART_BUTTON[lang]);
         restart.setOnClickListener(v -> BootReceiver.startService(this));
         root.addView(restart);
+
+        TextView hint = new TextView(this);
+        hint.setText(colorizeHint(UiStrings.HINT[lang]));
+        hint.setTextSize(HINT_TEXT_SIZE);
+        hint.setPadding(0, 32, 0, 0);
+        root.addView(hint);
 
         TextView author = new TextView(this);
         author.setText(About.line(this));
         author.setTextSize(12);
-        author.setTextColor(android.graphics.Color.DKGRAY);
+        author.setTextColor(Color.DKGRAY);
         author.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams authorLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -76,12 +108,77 @@ public class MainActivity extends Activity {
         setContentView(root);
     }
 
-    private void addStatusLine(LinearLayout root, String label, boolean granted) {
+    /** Плашка с текущим языком (AZ/RU/EN) — тап циклически переключает и перерисовывает экран. */
+    private TextView buildLanguageSwitch(int lang) {
         TextView tv = new TextView(this);
-        tv.setText((granted ? "[+] " : "[ ] ") + label);
-        tv.setTextSize(16f);
-        tv.setPadding(0, 12, 0, 12);
+        tv.setText(UiStrings.LANG_CODE[lang]);
+        tv.setTextSize(20f);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setPadding(32, 12, 32, 12);
+        tv.setBackgroundColor(Color.parseColor("#E0E0E0"));
+        tv.setOnClickListener(v -> {
+            int next = (getLanguage() + 1) % UiStrings.LANG_CODE.length;
+            setLanguage(next);
+            buildUi();
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = 24;
+        tv.setLayoutParams(lp);
+        return tv;
+    }
+
+    private void addStatusLine(LinearLayout root, String label, boolean granted) {
+        String symbol = granted ? "+" : "-";
+        String full = "[" + symbol + "] " + label;
+        SpannableString ss = new SpannableString(full);
+        int symbolStart = 1;
+        int symbolEnd = symbolStart + 1;
+        int color = granted ? COLOR_GRANTED : COLOR_MISSING;
+        ss.setSpan(new ForegroundColorSpan(color), symbolStart, symbolEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        ss.setSpan(new StyleSpan(Typeface.BOLD), symbolStart, symbolEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+
+        TextView tv = new TextView(this);
+        tv.setText(ss);
+        tv.setTextSize(STATUS_TEXT_SIZE);
+        tv.setPadding(0, 16, 0, 16);
         root.addView(tv);
+    }
+
+    /**
+     * Красит "+"/"-" в тексте подсказки в те же цвета, что и статусы. Красится сам символ, где
+     * бы он ни стоял — учитываем, что RU-текст (утверждён рецензентом) использует типографские
+     * кавычки-ёлочки «» и знак минуса "−" (U+2212), а не обычные прямые кавычки и дефис, как в
+     * AZ/EN — поэтому красим по символам напрямую, а не ищем конкретный шаблон кавычек.
+     */
+    private SpannableString colorizeHint(String text) {
+        SpannableString ss = new SpannableString(text);
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            Integer color = null;
+            if (c == '+') {
+                color = COLOR_GRANTED;
+            } else if (c == '-' || c == '\u2212') { // обычный дефис или типографский минус
+                color = COLOR_MISSING;
+            }
+            if (color != null) {
+                ss.setSpan(new ForegroundColorSpan(color), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                ss.setSpan(new StyleSpan(Typeface.BOLD), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+        }
+        return ss;
+    }
+
+    private int getLanguage() {
+        return prefs().getInt(PREF_LANGUAGE, UiStrings.AZ);
+    }
+
+    private void setLanguage(int lang) {
+        prefs().edit().putInt(PREF_LANGUAGE, lang).apply();
+    }
+
+    private SharedPreferences prefs() {
+        return getSharedPreferences(Constants.PREFS_NAME, MODE_PRIVATE);
     }
 
     private boolean hasOverlayPermission() {
