@@ -63,6 +63,16 @@ public class MainActivity extends Activity {
         restart.setOnClickListener(v -> BootReceiver.startService(this));
         root.addView(restart);
 
+        TextView author = new TextView(this);
+        author.setText(About.line(this));
+        author.setTextSize(12);
+        author.setTextColor(android.graphics.Color.DKGRAY);
+        author.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams authorLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        authorLp.topMargin = 24;
+        root.addView(author, authorLp);
+
         setContentView(root);
     }
 

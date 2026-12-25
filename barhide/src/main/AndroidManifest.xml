@@ -28,6 +28,10 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
+        <meta-data
+            android:name="barhide.author"
+            android:value="Ceyhun Mursakulov" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true">
