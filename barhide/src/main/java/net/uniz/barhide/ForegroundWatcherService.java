@@ -72,15 +72,28 @@ public class ForegroundWatcherService extends Service {
         }
     };
 
+    /**
+     * 2026-12-26: раньше при eventDrivenActive=true интервал здесь сознательно замедлялся до
+     * FOREGROUND_POLL_FALLBACK_INTERVAL_MS (2000мс), в расчёте на то, что TaskStackWatcher сам
+     * мгновенно триггерит проверку при смене приложения. Но у TaskStackWatcher.listenerProxy —
+     * обычный java.lang.reflect.Proxy, НЕ настоящий Binder-стаб (как сгенерированный AIDL'ом
+     * ITaskStackListener.Stub) — а регистрация идёт через Binder IPC в system_server. Вполне
+     * может быть, что registerTaskStackListener не бросает исключение (eventDrivenActive
+     * становится true), но колбэки от системы в такой прокси реально никогда не приходят —
+     * тогда мы молча садимся на 2000мс вместо честных 150мс, думая, что подстрахованы событием,
+     * которого на самом деле нет. Живой репорт: ускорение опроса не дало вообще никакого
+     * заметного эффекта — это совпадает с этой версией.
+     *
+     * Поэтому теперь опрос ВСЕГДА идёт на быстром интервале, независимо от eventDrivenActive —
+     * событие от TaskStackWatcher (если оно всё-таки работает) используется только как бонусный
+     * внеочередной тик (см. вызов в onCreate()), но никогда не как повод опрашивать реже.
+     */
     private final Runnable foregroundPollRunnable = new Runnable() {
         @Override
         public void run() {
             pollForeground();
             writeHeartbeat();
-            long interval = eventDrivenActive
-                    ? Constants.FOREGROUND_POLL_FALLBACK_INTERVAL_MS
-                    : Constants.FOREGROUND_POLL_INTERVAL_MS;
-            handler.postDelayed(this, interval);
+            handler.postDelayed(this, Constants.FOREGROUND_POLL_INTERVAL_MS);
         }
     };
 

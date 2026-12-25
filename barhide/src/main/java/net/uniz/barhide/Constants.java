@@ -28,12 +28,10 @@ final class Constants {
      */
     static final long FOREGROUND_POLL_INTERVAL_MS = 150L;
 
-    /**
-     * Если TaskStackWatcher подключился успешно — он сам мгновенно триггерит проверку при любой
-     * смене переднего приложения, и обычный опрос с этим интервалом становится просто резервной
-     * подстраховкой на случай, если событие вдруг не придёт (а не основным механизмом).
-     */
-    static final long FOREGROUND_POLL_FALLBACK_INTERVAL_MS = 2000L;
+    // FOREGROUND_POLL_FALLBACK_INTERVAL_MS убран 2026-12-26: опрос больше никогда не замедляется
+    // в расчёте на событийный режим TaskStackWatcher — см. комментарий у foregroundPollRunnable
+    // в ForegroundWatcherService (есть сомнение, что колбэки через голый java.lang.reflect.Proxy
+    // вообще доходят через Binder IPC — живой тест мигания не показал никакого эффекта).
 
     /** Как часто watchdog проверяет, жив ли ForegroundWatcherService. */
     static final long WATCHDOG_INTERVAL_MS = 60_000L;
