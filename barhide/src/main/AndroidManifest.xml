@@ -1,15 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools"
-    android:sharedUserId="android.uid.system">
-    <!-- sharedUserId="android.uid.system" — версия для магнитолы (2026-12-25). На телефоне
-         (Poco F6 Pro) с этим атрибутом установка отказывает: UID android.uid.system там уже
-         занят системным процессом с другой подписью. На магнитоле подпись у системных пакетов —
-         тот же тестовый платформенный ключ (см. keystore/README.md), так что есть шанс, что
-         здесь сработает иначе — цель именно в этом: автовыдача SYSTEM_ALERT_WINDOW и
-         PACKAGE_USAGE_STATS без похода в настройки. Не подтверждено, проверяем в машине.
-         Если откажет при установке на магнитоле так же, как на телефоне — откатываем на вариант
-         без этой строки (он уже проверен рабочим на телефоне). -->
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- 2026-12-25: временно без sharedUserId="android.uid.system" — это разовая "пессимистичная"
+         сборка специально для теста на телефоне (Poco F6 Pro), чтобы проверить, показывается ли
+         кнопка "Открыть доступ к данным об использовании" на обычном (не системном) приложении —
+         на машине оба разрешения выдались сами, на телефоне такого автогранта не будет.
+         sharedUserId вернуть перед следующей сборкой для машины. -->
 
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
