@@ -78,8 +78,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "build-${{ github.run_number }}" out/*.apk \
+          gh release create "barhide-build-${{ github.run_number }}" out/*.apk \
             --target "${{ github.sha }}" \
-            --title "UniZ Inspector build ${{ github.run_number }}" \
+            --title "UniZ BarHide build ${{ github.run_number }}" \
             --notes "Branch ${{ github.ref_name }}, commit ${{ github.sha }}" \
             --prerelease
