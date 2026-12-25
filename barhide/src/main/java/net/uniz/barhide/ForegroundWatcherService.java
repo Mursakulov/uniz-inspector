@@ -117,7 +117,7 @@ public class ForegroundWatcherService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
-        Log.i(TAG, "onCreate: сервис стартует");
+        DiagLog.log(this, TAG, "onCreate: сервис стартует");
         getSharedPreferences(Constants.PREFS_NAME, MODE_PRIVATE).edit()
                 .putLong(Constants.PREF_SERVICE_STARTED_AT, System.currentTimeMillis())
                 .apply();
@@ -133,7 +133,7 @@ public class ForegroundWatcherService extends Service {
         // прав ожидаемо не получится, start() тогда просто вернёт false, и ниже продолжаем
         // работать через обычный опрос (interval см. foregroundPollRunnable).
         eventDrivenActive = taskStackWatcher.start(() -> handler.post(this::pollForeground));
-        Log.i(TAG, "onCreate: eventDrivenActive=" + eventDrivenActive
+        DiagLog.log(this, TAG, "onCreate: eventDrivenActive=" + eventDrivenActive
                 + " (не влияет на скорость опроса, см. foregroundPollRunnable)");
 
         handler.post(clockTickRunnable);
@@ -152,7 +152,7 @@ public class ForegroundWatcherService extends Service {
 
     @Override
     public void onDestroy() {
-        Log.i(TAG, "onDestroy: сервис останавливается");
+        DiagLog.log(this, TAG, "onDestroy: сервис останавливается");
         handler.removeCallbacksAndMessages(null);
         taskStackWatcher.stop();
         if (windowManager != null && overlayRoot != null && overlayAdded) {
@@ -225,10 +225,12 @@ public class ForegroundWatcherService extends Service {
             getSharedPreferences(Constants.PREFS_NAME, MODE_PRIVATE).edit()
                     .putLong(Constants.PREF_OVERLAY_ADDED_AT, System.currentTimeMillis())
                     .apply();
-            Log.i(TAG, "addOverlayView: добавлен успешно");
+            DiagLog.log(this, TAG, "addOverlayView: добавлен успешно");
         } catch (Exception e) {
             Log.w(TAG, "addView failed (SYSTEM_ALERT_WINDOW ещё не выдан?), повтор через "
                     + Constants.OVERLAY_RETRY_DELAY_MS + "ms", e);
+            DiagLog.log(this, TAG, "addOverlayView: не удалось (" + e
+                    + "), повтор через " + Constants.OVERLAY_RETRY_DELAY_MS + "ms");
             handler.postDelayed(overlayRetryRunnable, Constants.OVERLAY_RETRY_DELAY_MS);
         }
     }
@@ -273,7 +275,7 @@ public class ForegroundWatcherService extends Service {
     // ---- тап по зоне ----
 
     private void onZoneTapped() {
-        Log.i(TAG, "onZoneTapped: тап по невидимой зоне, showTimerActive=" + showTimerActive);
+        DiagLog.log(this, TAG, "onZoneTapped: тап по невидимой зоне, showTimerActive=" + showTimerActive);
         if (!showTimerActive) {
             // первый тап: показать бар
             handler.removeCallbacks(autoHideRunnable);
@@ -290,7 +292,7 @@ public class ForegroundWatcherService extends Service {
 
     private void showBarNow() {
         String pkg = lastHiddenPackage != null ? lastHiddenPackage : lastForegroundPackage;
-        Log.i(TAG, "showBarNow: SHOW для пакета " + pkg);
+        DiagLog.log(this, TAG, "showBarNow: SHOW для пакета " + pkg);
         sendBroadcastTo(Constants.ACTION_SHOW_STATUS_BAR, pkg);
         isBarHidden = false;
         updateClockVisibility();
@@ -298,7 +300,7 @@ public class ForegroundWatcherService extends Service {
 
     private void hideBarNow() {
         String pkg = lastForegroundPackage;
-        Log.i(TAG, "hideBarNow: HIDE для пакета " + pkg);
+        DiagLog.log(this, TAG, "hideBarNow: HIDE для пакета " + pkg);
         sendBroadcastTo(Constants.ACTION_HIDE_STATUS_BAR, pkg);
         lastHiddenPackage = pkg;
         isBarHidden = true;
@@ -318,7 +320,7 @@ public class ForegroundWatcherService extends Service {
         if (current == null || current.equals(lastForegroundPackage)) {
             return;
         }
-        Log.i(TAG, "pollForeground: передний план сменился на " + current);
+        DiagLog.log(this, TAG, "pollForeground: передний план сменился на " + current);
         lastForegroundPackage = current;
         if (isBarHidden) {
             // бар должен оставаться спрятанным на любом приложении — пересылаем HIDE с новым именем

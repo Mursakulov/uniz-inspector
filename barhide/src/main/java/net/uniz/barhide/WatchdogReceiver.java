@@ -7,7 +7,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Build;
-import android.util.Log;
 
 /**
  * Раз в минуту проверяет, жив ли ForegroundWatcherService (по heartbeat-таймстампу в
@@ -50,7 +49,7 @@ public class WatchdogReceiver extends BroadcastReceiver {
         boolean heartbeatStale = lastHeartbeat == 0L
                 || (now - lastHeartbeat) > Constants.WATCHDOG_STALE_THRESHOLD_MS;
         if (heartbeatStale) {
-            Log.i(TAG, "heartbeat устарел или отсутствует — перезапуск сервиса");
+            DiagLog.log(context, TAG, "heartbeat устарел или отсутствует — перезапуск сервиса");
             BootReceiver.startService(context);
         } else {
             long serviceStartedAt = prefs.getLong(Constants.PREF_SERVICE_STARTED_AT, 0L);
@@ -59,11 +58,13 @@ public class WatchdogReceiver extends BroadcastReceiver {
                     && (now - serviceStartedAt) > Constants.WATCHDOG_OVERLAY_GRACE_MS
                     && overlayAddedAt < serviceStartedAt;
             if (overlayStuck) {
-                Log.w(TAG, "сервис жив, но оверлей не добавлен дольше "
+                DiagLog.log(context, TAG, "сервис жив, но оверлей не добавлен дольше "
                         + Constants.WATCHDOG_OVERLAY_GRACE_MS + "мс после своего старта — "
                         + "принудительный перезапуск сервиса");
                 context.stopService(new Intent(context, ForegroundWatcherService.class));
                 BootReceiver.startService(context);
+            } else {
+                DiagLog.log(context, TAG, "проверка: сервис жив, оверлей на месте");
             }
         }
 

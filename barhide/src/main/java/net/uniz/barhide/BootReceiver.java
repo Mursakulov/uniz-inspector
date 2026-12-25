@@ -21,7 +21,7 @@ public class BootReceiver extends BroadcastReceiver {
         // возможности понять, долетел ли BOOT_COMPLETED до нас в принципе, или долетел, но
         // startForegroundService() сам упал (например, из-за ограничений фона на этой прошивке).
         // Теперь оба случая видно по тегу BarHideBoot в logcat.
-        Log.i(TAG, "onReceive: action=" + (intent != null ? intent.getAction() : "null"));
+        DiagLog.log(context, TAG, "onReceive: action=" + (intent != null ? intent.getAction() : "null"));
         WatchdogReceiver.scheduleRepeating(context);
         startService(context);
     }
@@ -34,9 +34,10 @@ public class BootReceiver extends BroadcastReceiver {
             } else {
                 context.startService(serviceIntent);
             }
-            Log.i(TAG, "startService: запрошен успешно");
+            DiagLog.log(context, TAG, "startService: запрошен успешно");
         } catch (Exception e) {
             Log.e(TAG, "startService: вызов упал", e);
+            DiagLog.log(context, TAG, "startService: вызов упал — " + e);
         }
     }
 }

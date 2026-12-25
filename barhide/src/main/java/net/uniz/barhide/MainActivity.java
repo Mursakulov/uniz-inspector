@@ -58,7 +58,7 @@ public class MainActivity extends Activity {
 
     private void buildUi() {
         int lang = getLanguage();
-        android.util.Log.i(TAG, "buildUi: overlay=" + hasOverlayPermission()
+        DiagLog.log(this, TAG, "buildUi: overlay=" + hasOverlayPermission()
                 + " usageAccess=" + hasUsageAccess() + " myUid=" + Process.myUid());
 
         LinearLayout root = new LinearLayout(this);
