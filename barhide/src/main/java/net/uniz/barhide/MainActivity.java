@@ -106,6 +106,7 @@ public class MainActivity extends Activity {
         root.addView(author, authorLp);
 
         setContentView(root);
+        TopInset.apply(root);
     }
 
     /** Плашка с текущим языком (AZ/RU/EN) — тап циклически переключает и перерисовывает экран. */
