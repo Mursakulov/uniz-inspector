@@ -44,8 +44,22 @@ final class Constants {
     /** Пауза между повторными попытками добавить оверлей, если SYSTEM_ALERT_WINDOW ещё не выдан. */
     static final long OVERLAY_RETRY_DELAY_MS = 3000L;
 
+    /**
+     * 2026-12-26: heartbeat (см. ниже) доказывает только то, что жив цикл опроса переднего
+     * приложения — он никак не связан с тем, удалось ли реально добавить оверлей в WindowManager.
+     * Живой случай: бар прятался весь день (значит сервис был жив и HIDE уходил), но клон часов и
+     * невидимая зона не появились ни разу — watchdog это не видел и не перезапускал сервис,
+     * потому что heartbeat был свежий. Если сервис жив дольше этого времени после своего
+     * собственного старта, а оверлей так и не добавлен — считаем это зависанием именно оверлея
+     * и перезапускаем сервис целиком (stopService+startService — новый процесс, новая попытка
+     * addView() с нуля), а не просто ждём.
+     */
+    static final long WATCHDOG_OVERLAY_GRACE_MS = 30_000L;
+
     static final String PREFS_NAME = "barhide_state";
     static final String PREF_LAST_HEARTBEAT = "last_heartbeat";
+    static final String PREF_SERVICE_STARTED_AT = "service_started_at";
+    static final String PREF_OVERLAY_ADDED_AT = "overlay_added_at";
 
     // Расчётные координаты часов внутри окна статус-бара (status_bar_top_right.xml + окно
     // #905, x 677-1920 y 0-80): x 957-1084, y 12-68. Невидимая зона берётся чуть крупнее

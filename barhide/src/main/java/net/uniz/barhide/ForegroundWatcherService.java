@@ -104,6 +104,9 @@ public class ForegroundWatcherService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        getSharedPreferences(Constants.PREFS_NAME, MODE_PRIVATE).edit()
+                .putLong(Constants.PREF_SERVICE_STARTED_AT, System.currentTimeMillis())
+                .apply();
         startForegroundSilently();
         buildOverlayViews();
         addOverlayView();
@@ -202,6 +205,9 @@ public class ForegroundWatcherService extends Service {
         try {
             windowManager.addView(overlayRoot, params);
             overlayAdded = true;
+            getSharedPreferences(Constants.PREFS_NAME, MODE_PRIVATE).edit()
+                    .putLong(Constants.PREF_OVERLAY_ADDED_AT, System.currentTimeMillis())
+                    .apply();
         } catch (Exception e) {
             Log.w(TAG, "addView failed (SYSTEM_ALERT_WINDOW ещё не выдан?), повтор через "
                     + Constants.OVERLAY_RETRY_DELAY_MS + "ms", e);
