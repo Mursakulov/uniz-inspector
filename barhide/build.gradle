@@ -28,7 +28,7 @@ android {
         minSdk 21
         // Та же логика, что и у остальных модулей: магнитола — Android 9 (SDK 28).
         targetSdk 28
-        versionCode 16
+        versionCode 17
         versionName '0.3'
 
         buildConfigField "String", "BUILD_NUMBER",

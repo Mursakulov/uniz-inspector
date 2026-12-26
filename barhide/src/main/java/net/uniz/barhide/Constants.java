@@ -28,6 +28,13 @@ final class Constants {
      */
     static final long FOREGROUND_POLL_INTERVAL_MS = 150L;
 
+    /**
+     * 2026-12-26: heartbeat (запись на диск в SharedPreferences) не обязан идти с той же частотой,
+     * что и сам опрос — порог устаревания у вотчдога 90 секунд, писать чаще 150мс (как было по
+     * недосмотру после переноса опроса в фоновый поток) — просто лишняя нагрузка на диск.
+     */
+    static final long HEARTBEAT_WRITE_INTERVAL_MS = 5_000L;
+
     // FOREGROUND_POLL_FALLBACK_INTERVAL_MS убран 2026-12-26: опрос больше никогда не замедляется
     // в расчёте на событийный режим TaskStackWatcher — см. комментарий у foregroundPollRunnable
     // в ForegroundWatcherService (есть сомнение, что колбэки через голый java.lang.reflect.Proxy

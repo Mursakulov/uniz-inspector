@@ -400,9 +400,22 @@ public class ForegroundWatcherService extends Service {
 
     // ---- heartbeat для watchdog ----
 
+    private long lastHeartbeatWriteAt;
+
+    /**
+     * 2026-12-26: собственная недоработка вчерашнего фикса — вместе с опросом на фоновый поток
+     * сюда же уехала запись heartbeat каждые FOREGROUND_POLL_INTERVAL_MS (150мс), то есть
+     * ~400 записей на диск в минуту. Порог устаревания у вотчдога — 90 секунд (WATCHDOG_STALE_
+     * THRESHOLD_MS), чаще писать нет смысла. Пишем не чаще раза в HEARTBEAT_WRITE_INTERVAL_MS.
+     */
     private void writeHeartbeat() {
+        long now = System.currentTimeMillis();
+        if (now - lastHeartbeatWriteAt < Constants.HEARTBEAT_WRITE_INTERVAL_MS) {
+            return;
+        }
+        lastHeartbeatWriteAt = now;
         SharedPreferences prefs = getSharedPreferences(Constants.PREFS_NAME, MODE_PRIVATE);
-        prefs.edit().putLong(Constants.PREF_LAST_HEARTBEAT, System.currentTimeMillis()).apply();
+        prefs.edit().putLong(Constants.PREF_LAST_HEARTBEAT, now).apply();
     }
 
     private void startForegroundSilently() {
