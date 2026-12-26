@@ -13,6 +13,7 @@ import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.Looper;
 import android.provider.Settings;
@@ -56,6 +57,21 @@ public class ForegroundWatcherService extends Service {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
 
+    /**
+     * 2026-12-26: живой баг на телефоне, найден по дневнику (DiagLog) — несколько тапов по
+     * невидимой зоне подряд "не срабатывали", а потом все разом отрабатывали залпом за единицы
+     * миллисекунд. Причина: getCurrentForegroundPackage() внутри делает Binder-вызов
+     * (UsageStatsManager.queryEvents) к system_server, а раньше он выполнялся прямо на главном
+     * потоке — том же, что обрабатывает тап по зоне. Если этот вызов на миг подвисал (система
+     * занята — переключение приложений, анимации), на главном потоке вставали И опрос, И тапы;
+     * тапы не терялись, а копились во входной очереди и приходили все разом, когда поток
+     * освобождался. Теперь сам блокирующий опрос уходит в отдельный поток (workerThread) —
+     * изменение состояния (поля ниже, рассылка HIDE/SHOW) по-прежнему происходит только на
+     * главном потоке через handler.post(...), чтобы не ловить гонку с обработчиком тапа.
+     */
+    private HandlerThread workerThread;
+    private Handler workerHandler;
+
     private String lastForegroundPackage;
     private String lastHiddenPackage;
     private boolean isBarHidden;
@@ -88,12 +104,18 @@ public class ForegroundWatcherService extends Service {
      * событие от TaskStackWatcher (если оно всё-таки работает) используется только как бонусный
      * внеочередной тик (см. вызов в onCreate()), но никогда не как повод опрашивать реже.
      */
+    /**
+     * Выполняется на workerThread, НЕ на главном потоке — см. комментарий у workerHandler выше.
+     * getCurrentForegroundPackage() (блокирующий Binder-вызов) и запись heartbeat (диск) теперь
+     * тоже здесь, в фоне; на главный поток уходит только сравнение/реакция на смену пакета.
+     */
     private final Runnable foregroundPollRunnable = new Runnable() {
         @Override
         public void run() {
-            pollForeground();
+            String current = getCurrentForegroundPackage();
+            handler.post(() -> handleForegroundResult(current));
             writeHeartbeat();
-            handler.postDelayed(this, Constants.FOREGROUND_POLL_INTERVAL_MS);
+            workerHandler.postDelayed(this, Constants.FOREGROUND_POLL_INTERVAL_MS);
         }
     };
 
@@ -129,15 +151,23 @@ public class ForegroundWatcherService extends Service {
         lastForegroundPackage = initial;
         hideBarNow(); // спрятать сразу при старте, без ожидания первого тапа
 
+        workerThread = new HandlerThread("BarHideWorker");
+        workerThread.start();
+        workerHandler = new Handler(workerThread.getLooper());
+
         // Пробуем событийный режим (см. TaskStackWatcher) — на обычном приложении без системных
         // прав ожидаемо не получится, start() тогда просто вернёт false, и ниже продолжаем
-        // работать через обычный опрос (interval см. foregroundPollRunnable).
-        eventDrivenActive = taskStackWatcher.start(() -> handler.post(this::pollForeground));
+        // работать через обычный опрос (interval см. foregroundPollRunnable). Бонусный тик тоже
+        // уходит в workerHandler — сам блокирующий запрос нигде не должен попадать на главный поток.
+        eventDrivenActive = taskStackWatcher.start(() -> workerHandler.post(() -> {
+            String current = getCurrentForegroundPackage();
+            handler.post(() -> handleForegroundResult(current));
+        }));
         DiagLog.log(this, TAG, "onCreate: eventDrivenActive=" + eventDrivenActive
                 + " (не влияет на скорость опроса, см. foregroundPollRunnable)");
 
         handler.post(clockTickRunnable);
-        handler.post(foregroundPollRunnable);
+        workerHandler.post(foregroundPollRunnable);
     }
 
     @Override
@@ -154,6 +184,9 @@ public class ForegroundWatcherService extends Service {
     public void onDestroy() {
         DiagLog.log(this, TAG, "onDestroy: сервис останавливается");
         handler.removeCallbacksAndMessages(null);
+        if (workerThread != null) {
+            workerThread.quitSafely();
+        }
         taskStackWatcher.stop();
         if (windowManager != null && overlayRoot != null && overlayAdded) {
             try {
@@ -315,8 +348,8 @@ public class ForegroundWatcherService extends Service {
 
     // ---- слежение за передним приложением ----
 
-    private void pollForeground() {
-        String current = getCurrentForegroundPackage();
+    /** Выполняется на главном потоке — сюда уже приходит готовый результат запроса, без IPC. */
+    private void handleForegroundResult(String current) {
         if (current == null || current.equals(lastForegroundPackage)) {
             return;
         }
