@@ -206,6 +206,16 @@ public class ForegroundWatcherService extends Service {
 
         overlayRoot = new FrameLayout(this);
         overlayRoot.setOnClickListener(v -> onZoneTapped());
+        // 2026-12-26: диагностика "тап не срабатывает, потом срабатывает залпом" — логируем
+        // СЫРЫЕ касания (до любой обработки click'а), чтобы увидеть, доходят ли они вовремя,
+        // или тоже пропадают на то же время, что и остальная диагностика (подозрение —
+        // ОС замораживает процесс целиком в фоне, а не баг в нашей логике). return false —
+        // не перехватывает событие, обычная обработка клика продолжает идти как обычно.
+        overlayRoot.setOnTouchListener((v, event) -> {
+            DiagLog.log(this, TAG, "onTouch: action=" + android.view.MotionEvent.actionToString(
+                    event.getActionMasked()) + " eventTime=" + event.getEventTime());
+            return false;
+        });
 
         clockView = new TextView(this);
         FrameLayout.LayoutParams clockParams = new FrameLayout.LayoutParams(
