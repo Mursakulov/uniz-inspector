@@ -139,6 +139,7 @@ public class ForegroundWatcherService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        installCrashLogger();
         DiagLog.log(this, TAG, "onCreate: сервис стартует");
         getSharedPreferences(Constants.PREFS_NAME, MODE_PRIVATE).edit()
                 .putLong(Constants.PREF_SERVICE_STARTED_AT, System.currentTimeMillis())
@@ -196,6 +197,37 @@ public class ForegroundWatcherService extends Service {
             }
         }
         super.onDestroy();
+    }
+
+    /**
+     * 2026-12-27: живой случай в машине — приложение (`dumpsys package` подтвердил
+     * stopped=true) перестаёт подниматься ДАЖЕ после перезагрузки магнитолы, независимо от
+     * долгого простоя. Дневник при этом молчит начиная с какого-то момента — то есть сервис
+     * падает так, что ни один наш catch(Exception) этого не ловит (необработанное исключение
+     * валит процесс целиком). Ставим свой UncaughtExceptionHandler, чтобы при любом таком
+     * падении успеть записать стектрейс на диск до смерти процесса — иначе logcat (единственный
+     * источник стектрейса по умолчанию) живёт всего несколько часов и к моменту, когда баг
+     * замечают, он уже затёрт. После записи передаём исключение штатному обработчику (previous)
+     * — поведение системы (завершение процесса и т.п.) не меняем, только добавляем лог.
+     */
+    private void installCrashLogger() {
+        final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((thread, throwable) -> {
+            try {
+                java.io.StringWriter sw = new java.io.StringWriter();
+                throwable.printStackTrace(new java.io.PrintWriter(sw));
+                DiagLog.log(ForegroundWatcherService.this, TAG,
+                        "CRASH необработанное исключение на потоке " + thread.getName() + ": " + sw);
+            } catch (Throwable ignored) {
+                // не дать самому логированию крэша упасть и скрыть исходную причину падения
+            }
+            if (previous != null) {
+                previous.uncaughtException(thread, throwable);
+            } else {
+                android.os.Process.killProcess(android.os.Process.myPid());
+                System.exit(10);
+            }
+        });
     }
 
     // ---- оверлей (невидимая зона + клон часов) ----
