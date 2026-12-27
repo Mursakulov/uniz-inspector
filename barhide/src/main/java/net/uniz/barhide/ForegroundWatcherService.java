@@ -181,6 +181,23 @@ public class ForegroundWatcherService extends Service {
         return null;
     }
 
+    /**
+     * 2026-12-27: живой случай в машине — системная тема сменилась на ночную, пока сервис уже
+     * работал, но часы остались прежнего (дневного, тёмного на тёмном фоне) цвета — еле видны.
+     * Цвет выставлялся только один раз, в onCreate/addOverlayView, и больше никогда не
+     * перечитывался. Этот колбэк Android шлёт сервису сам при смене uiMode (в т.ч. ночной
+     * темы) — перекрашиваем часы сразу, без пересоздания оверлея.
+     */
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (clockView != null) {
+            clockView.setTextColor(isNightMode() ? 0xFFE1E2E9 : 0xFF262626);
+            DiagLog.log(this, TAG, "onConfigurationChanged: перекрасили часы, isNightMode="
+                    + isNightMode());
+        }
+    }
+
     @Override
     public void onDestroy() {
         DiagLog.log(this, TAG, "onDestroy: сервис останавливается");
