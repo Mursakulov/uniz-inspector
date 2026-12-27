@@ -38,6 +38,7 @@ jobs:
           DVR_VER=$(grep -oP "versionName '\K[^']+" dvrexport/build.gradle)
           TEST_VER=$(grep -oP "versionName '\K[^']+" dvrtest/build.gradle)
           BARHIDE_VER=$(grep -oP "versionName '\K[^']+" barhide/build.gradle)
+          VINCODE_VER=$(grep -oP "versionName '\K[^']+" vincode/build.gradle)
           mkdir -p out
           cp app/build/outputs/apk/debug/app-debug.apk "out/UniZInspector-v$VER-b${{ github.run_number }}.apk"
           # dvrexport теперь две сборки (см. flavorDimensions в dvrexport/build.gradle):
@@ -51,6 +52,7 @@ jobs:
           #  - phone: тест на телефоне, НЕ боевая — без sharedUserId, явно помечена -TEST
           cp barhide/build/outputs/apk/car/debug/barhide-car-debug.apk "out/UniZBarHide-v$BARHIDE_VER-b${{ github.run_number }}.apk"
           cp barhide/build/outputs/apk/phone/debug/barhide-phone-debug.apk "out/UniZBarHide-TEST-v$BARHIDE_VER-b${{ github.run_number }}.apk"
+          cp vincode/build/outputs/apk/debug/vincode-debug.apk "out/UniZVinCode-v$VINCODE_VER-b${{ github.run_number }}.apk"
           ls -l out
           APKSIGNER="$ANDROID_HOME"/build-tools/$(ls "$ANDROID_HOME"/build-tools | sort -V | tail -1)/apksigner
           for f in out/*.apk; do
@@ -86,6 +88,24 @@ jobs:
             check "about.html comment"    "unzip -p $A assets/about.html | grep -aq 'vicdan'"
             check "README asset"          "unzip -p $A assets/README_for_you.txt | grep -aq 'vicdan'"
             check "manifest meta-data"    "unzip -p $A AndroidManifest.xml | tr -d '\\000' | grep -aq 'barhide.pasxalka'"
+            if unzip -p $A $(unzip -l $A | grep -oE '[^ ]+\.png' | grep mipmap | head -1) 2>/dev/null | grep -aq 'vicdan'; then
+              echo "ok: icon PNG metadata"
+            else
+              echo "::warning::icon PNG metadata did not survive aapt2 packaging in $A (non-critical, other markers present)"
+            fi
+          done
+      - name: Verify vincode authorship/easter-egg markers survived packaging
+        run: |
+          set -e
+          check() {
+            if eval "$2"; then echo "ok: $1"; else echo "::error::missing: $1"; exit 1; fi
+          }
+          for A in out/UniZVinCode-*.apk; do
+            echo "--- checking $A ---"
+            check "code (dex)"            "unzip -p $A 'classes*.dex' | grep -aq 'vicdan'"
+            check "about.html comment"    "unzip -p $A assets/about.html | grep -aq 'vicdan'"
+            check "README asset"          "unzip -p $A assets/README_for_you.txt | grep -aq 'vicdan'"
+            check "manifest meta-data"    "unzip -p $A AndroidManifest.xml | tr -d '\\000' | grep -aq 'vincode.pasxalka'"
             if unzip -p $A $(unzip -l $A | grep -oE '[^ ]+\.png' | grep mipmap | head -1) 2>/dev/null | grep -aq 'vicdan'; then
               echo "ok: icon PNG metadata"
             else
