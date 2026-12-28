@@ -98,8 +98,8 @@ public class MainActivity extends Activity {
             textCodeCurrent.setText("------");
             textCodePrev.setText("------");
         } else {
-            textCodeCurrent.setText(CodeGen.code(vin, now, false).toUpperCase(java.util.Locale.ROOT));
-            textCodePrev.setText(CodeGen.code(vin, now, true).toUpperCase(java.util.Locale.ROOT));
+            textCodeCurrent.setText(CodeGen.code(vin, now, false));
+            textCodePrev.setText(CodeGen.code(vin, now, true));
         }
 
         long secondsLeft = CodeGen.secondsLeftInWindow(now);
