@@ -80,6 +80,10 @@ public class ForegroundWatcherService extends Service {
     private final TaskStackWatcher taskStackWatcher = new TaskStackWatcher();
     private boolean eventDrivenActive;
 
+    // 2026-12-28: ловит в системном logcat строки про force-stop/нехватку памяти по нашему
+    // пакету и дописывает их в DiagLog — см. SystemKillWatcher.
+    private final SystemKillWatcher systemKillWatcher = new SystemKillWatcher();
+
     private final Runnable clockTickRunnable = new Runnable() {
         @Override
         public void run() {
@@ -145,6 +149,7 @@ public class ForegroundWatcherService extends Service {
                 .putLong(Constants.PREF_SERVICE_STARTED_AT, System.currentTimeMillis())
                 .apply();
         startForegroundSilently();
+        systemKillWatcher.start(this);
         buildOverlayViews();
         addOverlayView();
 
@@ -201,6 +206,7 @@ public class ForegroundWatcherService extends Service {
     @Override
     public void onDestroy() {
         DiagLog.log(this, TAG, "onDestroy: сервис останавливается");
+        systemKillWatcher.stop();
         handler.removeCallbacksAndMessages(null);
         if (workerThread != null) {
             workerThread.quitSafely();

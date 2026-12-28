@@ -15,6 +15,12 @@
          использовании" (MainActivity сам откроет этот экран при первом запуске). -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
+    <!-- 2026-12-28: нужно, чтобы читать системный logcat (SystemKillWatcher) — выдаётся молча
+         только системной подписи/sharedUserId (car-сборка); на телефонной тестовой сборке
+         разрешение просто не будет предоставлено, и чтение logcat будет тихо проваливаться
+         (IOException, перехватывается) без влияния на остальную работу. -->
+    <uses-permission android:name="android.permission.READ_LOGS"
+        tools:ignore="ProtectedPermissions" />
 
     <application
         android:allowBackup="false"
