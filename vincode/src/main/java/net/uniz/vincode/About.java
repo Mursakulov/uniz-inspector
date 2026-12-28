@@ -23,8 +23,8 @@ final class About {
         }
     }
 
-    /** "UNI-Z VIN-код v0.1 (b42) | Ceyhun Mursakulov" */
+    /** "UNI-Z VIN-код v1.0 | Ceyhun Mursakulov" */
     static String line(Context c) {
-        return "UNI-Z VIN-код v" + version(c) + " (b" + BuildConfig.BUILD_NUMBER + ") | " + AUTHOR;
+        return "UNI-Z VIN-код v" + version(c) + " | " + AUTHOR;
     }
 }
