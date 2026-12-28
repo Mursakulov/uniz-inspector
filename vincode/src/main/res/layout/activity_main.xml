@@ -36,6 +36,10 @@
                 android:layout_width="0dp"
                 android:layout_height="64dp"
                 android:layout_weight="1"
+                android:layout_gravity="center_vertical"
+                android:background="@drawable/btn_bg"
+                android:stateListAnimator="@null"
+                android:elevation="0dp"
                 android:textSize="13sp"
                 android:gravity="center"
                 android:text="Мой VIN по умолчанию" />
@@ -46,6 +50,10 @@
                 android:layout_height="64dp"
                 android:layout_weight="1"
                 android:layout_marginStart="8dp"
+                android:layout_gravity="center_vertical"
+                android:background="@drawable/btn_bg"
+                android:stateListAnimator="@null"
+                android:elevation="0dp"
                 android:textSize="13sp"
                 android:gravity="center"
                 android:text="Очистить" />
