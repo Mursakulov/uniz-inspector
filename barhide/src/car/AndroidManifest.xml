@@ -4,4 +4,11 @@
      так что sharedUserId там не появляется. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     android:sharedUserId="android.uid.system">
+
+    <!-- 2026-12-28: persistent — только для car (нужен android.uid.system/системная подпись,
+         иначе система тихо игнорирует флаг). Просит систему перезапускать процесс сразу же
+         при любом убийстве по памяти/таймеру простоя, как системные процессы (SystemUI и т.п.).
+         Не спасает от намеренного forceStopPackage() со стороны прошивки — это другой механизм,
+         для этого отдельно пишем logcat, чтобы поймать реальную причину. -->
+    <application android:persistent="true" />
 </manifest>
