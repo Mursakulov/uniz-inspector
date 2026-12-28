@@ -34,16 +34,20 @@
             <Button
                 android:id="@+id/btnDefault"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="64dp"
                 android:layout_weight="1"
+                android:textSize="13sp"
+                android:gravity="center"
                 android:text="Мой VIN по умолчанию" />
 
             <Button
                 android:id="@+id/btnClear"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="64dp"
                 android:layout_weight="1"
                 android:layout_marginStart="8dp"
+                android:textSize="13sp"
+                android:gravity="center"
                 android:text="Очистить" />
 
         </LinearLayout>
